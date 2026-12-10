@@ -49,7 +49,9 @@ import com.anymex.app.AnymeXApp
 import com.anymex.app.data.MediaType
 import com.anymex.app.ui.screens.DetailsScreen
 import com.anymex.app.ui.screens.EditorScreen
+import com.anymex.app.ui.screens.FriendScreen
 import com.anymex.app.ui.screens.FriendsScreen
+import com.anymex.app.ui.screens.YouScreen
 import com.anymex.app.ui.screens.HomeScreen
 import com.anymex.app.ui.screens.LibraryScreen
 import com.anymex.app.ui.screens.LoginScreen
@@ -59,6 +61,9 @@ import com.anymex.app.ui.screens.SettingsScreen
 object Routes {
     const val HOME = "home"
     const val FRIENDS = "friends"
+    const val YOU = "you"
+    const val FRIEND = "friend/{id}"
+    fun friend(id: String) = "friend/${android.net.Uri.encode(id)}"
     const val LIBRARY = "library"
     const val SEARCH = "search"
     const val SETTINGS = "settings"
@@ -75,7 +80,7 @@ private val topLevel = listOf(
     TopLevel(Routes.LIBRARY, "Library", Icons.AutoMirrored.Filled.List),
     TopLevel(Routes.FRIENDS, "Friends", Icons.Filled.People),
     TopLevel(Routes.SEARCH, "Discover", Icons.Filled.Explore),
-    TopLevel(Routes.SETTINGS, "You", Icons.Filled.AccountCircle),
+    TopLevel(Routes.YOU, "You", Icons.Filled.AccountCircle),
 )
 
 @Composable
@@ -98,7 +103,7 @@ private fun AnimatedVisibilityScope.Scoped(content: @Composable () -> Unit) {
 }
 
 private val slide = tween<IntOffset>(300, easing = Motion.easing)
-private val tabRoutes = setOf(Routes.HOME, Routes.LIBRARY, Routes.FRIENDS, Routes.SEARCH, Routes.SETTINGS)
+private val tabRoutes = setOf(Routes.HOME, Routes.LIBRARY, Routes.FRIENDS, Routes.SEARCH, Routes.YOU)
 private fun bothTabs(a: String?, b: String?) = a in tabRoutes && b in tabRoutes
 
 private val typeArgs = listOf(
@@ -155,7 +160,32 @@ fun AnymeXNavHost(app: AnymeXApp, nav: NavHostController = rememberNavController
                         Scoped { HomeScreen(app, onOpen = { t, id -> nav.navigate(Routes.details(t, id)) }) }
                     }
                     composable(Routes.FRIENDS) {
-                        Scoped { FriendsScreen(app, onOpen = { t, id -> nav.navigate(Routes.details(t, id)) }) }
+                        Scoped {
+                            FriendsScreen(
+                                app,
+                                onOpen = { t, id -> nav.navigate(Routes.details(t, id)) },
+                                onFriend = { nav.navigate(Routes.friend(it)) },
+                            )
+                        }
+                    }
+                    composable(Routes.FRIEND, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e ->
+                        val id = e.arguments?.getString("id").orEmpty()
+                        Scoped {
+                            FriendScreen(
+                                app, id,
+                                onBack = { nav.popBackStack() },
+                                onOpen = { t, mid -> nav.navigate(Routes.details(t, mid)) },
+                            )
+                        }
+                    }
+                    composable(Routes.YOU) {
+                        Scoped {
+                            YouScreen(
+                                app,
+                                onOpen = { t, id -> nav.navigate(Routes.details(t, id)) },
+                                onSettings = { nav.navigate(Routes.SETTINGS) },
+                            )
+                        }
                     }
                     composable(Routes.LIBRARY) {
                         Scoped {

@@ -52,6 +52,9 @@ interface EntryDao {
     @Query("SELECT * FROM entries WHERE type = :type AND malId = :id AND status != 'removed'")
     fun observeOne(type: String, id: Long): Flow<EntryEntity?>
 
+    @Query("SELECT * FROM entries WHERE status != 'removed'")
+    fun observeAll(): Flow<List<EntryEntity>>
+
     @Query("SELECT malId FROM entries WHERE type = :type AND status != 'removed'")
     fun observeIds(type: String): Flow<List<Long>>
 
@@ -108,14 +111,48 @@ private val MIGRATION_2_3 = object : Migration(2, 3) {
     }
 }
 
-@Database(entities = [EntryEntity::class], version = 3, exportSchema = false)
+private val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS watch_log (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, at INTEGER NOT NULL, " +
+                "type TEXT NOT NULL, malId INTEGER NOT NULL, title TEXT NOT NULL, delta INTEGER NOT NULL, finished INTEGER NOT NULL)",
+        )
+    }
+}
+
+@Database(entities = [EntryEntity::class, WatchLog::class], version = 4, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun entries(): EntryDao
+    abstract fun watchLog(): WatchLogDao
 
     companion object {
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "anymex.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
     }
+}
+
+/** One progress step the user made in this app (for streaks, recaps and badges). */
+@Entity(tableName = "watch_log")
+data class WatchLog(
+    @androidx.room.PrimaryKey(autoGenerate = true) val id: Long = 0,
+    /** Epoch millis. */
+    val at: Long,
+    val type: String,
+    val malId: Long,
+    val title: String,
+    /** Episodes/chapters added by this step. */
+    val delta: Int,
+    /** This step completed the title. */
+    val finished: Boolean,
+)
+
+@Dao
+interface WatchLogDao {
+    @Insert
+    suspend fun insert(row: WatchLog)
+
+    @Query("SELECT * FROM watch_log ORDER BY at DESC")
+    fun observeAll(): Flow<List<WatchLog>>
 }

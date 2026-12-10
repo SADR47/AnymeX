@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Star
@@ -88,6 +89,8 @@ fun DetailsScreen(app: AnymeXApp, type: MediaType, id: Long, onBack: () -> Unit,
     val title = n?.title ?: e?.title.orEmpty()
     val cover = n?.picture?.large ?: e?.cover ?: n?.cover
     val bg = MaterialTheme.colorScheme.background
+    var recommending by remember { mutableStateOf(false) }
+    if (recommending) RecommendDialog(app, title) { recommending = false }
 
     Column(
         Modifier.fillMaxSize().background(bg).verticalScroll(rememberScrollState()).navigationBarsPadding()
@@ -102,8 +105,16 @@ fun DetailsScreen(app: AnymeXApp, type: MediaType, id: Long, onBack: () -> Unit,
             )
             Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Transparent, bg))))
             Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
-                IconButton(onClick = onBack, modifier = Modifier.padding(start = 4.dp, top = 4.dp)) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 4.dp)) {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (title.isNotBlank()) {
+                        IconButton(onClick = { recommending = true }) {
+                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Recommend to a friend")
+                        }
+                    }
                 }
                 // 2 · Cover beside title and facts.
                 Row(Modifier.padding(start = Dimens.screen, end = Dimens.screen, top = 4.dp, bottom = 8.dp)) {

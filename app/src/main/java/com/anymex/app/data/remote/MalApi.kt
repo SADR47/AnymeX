@@ -133,6 +133,7 @@ data class ListStatus(
 data class Me(
     val name: String,
     val picture: String? = null,
+    @SerialName("joined_at") val joinedAt: String? = null,
     @SerialName("anime_statistics") val stats: AnimeStats? = null,
 )
 
@@ -169,6 +170,29 @@ class MalApi(
             .addQueryParameter("fields", type.nodeFields)
             .build()
         return json.decodeFromString<SearchPage>(get(url.toString())).data.map { it.node }
+    }
+
+    /** This season's anime, most popular first. */
+    suspend fun seasonal(year: Int, season: String): List<Node> {
+        val url = BASE.toHttpUrl().newBuilder()
+            .addPathSegments("anime/season/$year/$season")
+            .addQueryParameter("sort", "anime_num_list_users")
+            .addQueryParameter("limit", "12")
+            .addQueryParameter("fields", MediaType.Anime.nodeFields)
+            .build()
+        return json.decodeFromString<SearchPage>(get(url.toString())).data.map { it.node }
+    }
+
+    /** Another user's public anime list, most recently updated first. 404 = no such user, 403 = private. */
+    suspend fun userList(user: String): List<ListItem> {
+        val url = BASE.toHttpUrl().newBuilder()
+            .addPathSegments("users/$user/animelist")
+            .addQueryParameter("fields", "list_status," + MediaType.Anime.nodeFields)
+            .addQueryParameter("sort", "list_updated_at")
+            .addQueryParameter("limit", "100")
+            .addQueryParameter("nsfw", "true")
+            .build()
+        return json.decodeFromString<ListPage>(get(url.toString())).data
     }
 
     /** The user's whole anime or manga list, following pagination. */
