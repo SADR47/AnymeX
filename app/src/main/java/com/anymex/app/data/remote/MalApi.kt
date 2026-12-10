@@ -172,17 +172,6 @@ class MalApi(
         return json.decodeFromString<SearchPage>(get(url.toString())).data.map { it.node }
     }
 
-    /** This season's anime, most popular first. */
-    suspend fun seasonal(year: Int, season: String): List<Node> {
-        val url = BASE.toHttpUrl().newBuilder()
-            .addPathSegments("anime/season/$year/$season")
-            .addQueryParameter("sort", "anime_num_list_users")
-            .addQueryParameter("limit", "12")
-            .addQueryParameter("fields", MediaType.Anime.nodeFields)
-            .build()
-        return json.decodeFromString<SearchPage>(get(url.toString())).data.map { it.node }
-    }
-
     /** Another user's public anime list, most recently updated first. 404 = no such user, 403 = private. */
     suspend fun userList(user: String): List<ListItem> {
         val url = BASE.toHttpUrl().newBuilder()

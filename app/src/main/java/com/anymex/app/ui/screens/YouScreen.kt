@@ -57,27 +57,13 @@ import com.anymex.app.ui.HeaderBand
 import com.anymex.app.ui.SectionLabel
 import java.util.Locale
 
-private fun badgeIcon(id: String): ImageVector = when (id) {
-    "first" -> Icons.Filled.Flag
-    "century" -> Icons.Filled.LiveTv
-    "thousand" -> Icons.Filled.EmojiEvents
-    "marathon" -> Icons.Filled.Bolt
-    "reader" -> Icons.AutoMirrored.Filled.MenuBook
-    "critic" -> Icons.Filled.Star
-    "roll" -> Icons.AutoMirrored.Filled.TrendingUp
-    else -> Icons.Filled.LocalFireDepartment
-}
-
 @Composable
 fun YouScreen(app: AnymeXApp, onOpen: (MediaType, Long) -> Unit, onSettings: () -> Unit) {
     val library = app.library
     var me by remember { mutableStateOf<Me?>(library.cachedProfile()) }
     LaunchedEffect(Unit) { runCatching { library.profile() }.getOrNull()?.let { me = it } }
     val all by remember { library.all() }.collectAsStateWithLifecycle(emptyList())
-    val log by remember { library.log }.collectAsStateWithLifecycle(emptyList())
 
-    val streak = remember(all, log) { Progress.streak(Progress.activeWeeks(log, all)) }
-    val badges = remember(all, me, streak) { Progress.badges(all, me?.stats, streak) }
     val topRated = remember(all) { all.filter { it.status == "completed" && it.score > 0 }.sortedByDescending { it.score }.take(12) }
     val finishedYear = remember(all) { Progress.finishedThisYear(all) }
     val inProgress = all.count { it.status == "watching" || it.status == "reading" }
@@ -107,29 +93,6 @@ fun YouScreen(app: AnymeXApp, onOpen: (MediaType, Long) -> Unit, onSettings: () 
                 }
             }
             item {
-                Row(
-                    Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp).fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.secondaryContainer)
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Filled.LocalFireDepartment, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            if (streak > 0) "$streak-week streak" else "No streak yet",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        )
-                        Text(
-                            "Watch something any day of the week to keep it going.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        )
-                    }
-                }
-            }
-            item {
                 Column(Modifier.padding(horizontal = 20.dp)) {
                     SectionLabel("This year")
                     Text(
@@ -153,17 +116,6 @@ fun YouScreen(app: AnymeXApp, onOpen: (MediaType, Long) -> Unit, onSettings: () 
                     }
                 }
             }
-            item {
-                Column(Modifier.padding(horizontal = 20.dp)) {
-                    SectionLabel("Badges", "${badges.count { it.earned }}/${badges.size}")
-                    badges.chunked(2).forEach { pair ->
-                        Row(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            pair.forEach { b -> BadgeTile(b, Modifier.weight(1f)) }
-                            if (pair.size == 1) Spacer(Modifier.weight(1f))
-                        }
-                    }
-                }
-            }
         }
     }
 }
@@ -180,27 +132,3 @@ private fun StatTile(value: String, label: String, modifier: Modifier) {
     }
 }
 
-@Composable
-private fun BadgeTile(b: Progress.Badge, modifier: Modifier) {
-    Row(
-        modifier.clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .padding(12.dp).alpha(if (b.earned) 1f else 0.4f),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier.size(36.dp).clip(CircleShape).background(
-                if (b.earned) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-            ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(badgeIcon(b.id), null, modifier = Modifier.size(20.dp),
-                tint = if (b.earned) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Spacer(Modifier.width(10.dp))
-        Column {
-            Text(b.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(b.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}

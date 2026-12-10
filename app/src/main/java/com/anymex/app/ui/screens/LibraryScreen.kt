@@ -9,41 +9,62 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ExperimentalLayoutApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ScrollableTabRow
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRowDefaults
+import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -51,7 +72,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,19 +86,39 @@ import com.anymex.app.data.ListFilter
 import com.anymex.app.data.MediaType
 import com.anymex.app.data.label
 import com.anymex.app.data.local.EntryEntity
+import com.anymex.app.data.malStatus
 import com.anymex.app.data.unit
 import com.anymex.app.ui.Cover
 import com.anymex.app.ui.Dimens
-import com.anymex.app.ui.Divider
 import com.anymex.app.ui.HeaderBand
 import com.anymex.app.ui.Motion
 import com.anymex.app.ui.ProgressBar
-import com.anymex.app.ui.SkeletonRows
 import com.anymex.app.ui.RoundIconButton
+import com.anymex.app.ui.SkeletonRows
 import com.anymex.app.ui.TypeToggle
 import com.anymex.app.ui.sharedCover
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+
+private enum class SortBy(val label: String) { Updated("Last updated"), Title("Title"), Score("Your score"), Progress("Progress") }
+
+private fun List<EntryEntity>.sortedBy(sort: SortBy): List<EntryEntity> = when (sort) {
+    SortBy.Updated -> sortedByDescending { it.updatedAt.orEmpty() }
+    SortBy.Title -> sortedBy { it.title.lowercase() }
+    SortBy.Score -> sortedWith(compareByDescending<EntryEntity> { it.score }.thenBy { it.title.lowercase() })
+    SortBy.Progress -> sortedByDescending { if (it.total > 0) it.progress / it.total.toFloat() else 0f }
+}
+
+private fun agoLabel(then: Long, now: Long): String {
+    val mins = (now - then) / 60_000
+    return when {
+        mins < 1 -> "synced just now"
+        mins < 60 -> "synced ${mins}m ago"
+        mins < 24 * 60 -> "synced ${mins / 60}h ago"
+        else -> "synced ${mins / (24 * 60)}d ago"
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -96,78 +140,164 @@ fun LibraryScreen(
     val syncing by library.syncing.collectAsStateWithLifecycle()
     val hasSynced by library.hasSynced.collectAsStateWithLifecycle()
     val error by library.error.collectAsStateWithLifecycle()
+    val lastSynced by library.lastSynced.collectAsStateWithLifecycle()
 
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            HeaderBand {
-                Row(
-                    Modifier.fillMaxWidth().height(Dimens.header).padding(horizontal = Dimens.screen),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("AnymeX", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    TypeToggle(current, onSelect = { app.currentType.value = it })
-                }
-                ScrollableTabRow(
-                    selectedTabIndex = pager.currentPage,
-                    containerColor = Color.Transparent,
-                    contentColor = MaterialTheme.colorScheme.primary,
-                    edgePadding = 4.dp,
-                    divider = {},
-                ) {
-                    ListFilter.entries.forEachIndexed { i, f ->
-                        Tab(
-                            selected = pager.currentPage == i,
-                            onClick = { scope.launch { pager.animateScrollToPage(i, animationSpec = Motion.spec()) } },
-                            text = { Text(f.label(current), style = MaterialTheme.typography.labelLarge) },
-                            selectedContentColor = MaterialTheme.colorScheme.onSurface,
-                            unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    var sort by rememberSaveable { mutableStateOf(SortBy.Updated) }
+    var airingOnly by rememberSaveable { mutableStateOf(false) }
+    var sortMenu by remember { mutableStateOf(false) }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var quick by remember { mutableStateOf<EntryEntity?>(null) }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000)
+            now = System.currentTimeMillis()
+        }
+    }
+
+    quick?.let { e ->
+        QuickSheet(
+            e, current,
+            onDismiss = { quick = null },
+            onSave = { status, progress, score ->
+                library.save(current, e.malId, status, progress, score)
+                quick = null
+            },
+            onFullEdit = {
+                quick = null
+                onEdit(current, e.malId)
+            },
+        )
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        HeaderBand {
+            Row(
+                Modifier.fillMaxWidth().padding(start = Dimens.screen, end = 8.dp, top = 12.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Library", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+                IconButton(onClick = {
+                    searching = !searching
+                    if (!searching) query = ""
+                }) { Icon(if (searching) Icons.Filled.Close else Icons.Filled.Search, contentDescription = "Search your list") }
+                Box {
+                    IconButton(onClick = { sortMenu = true }) {
+                        Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Sort and filter")
+                    }
+                    DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                        SortBy.entries.forEach { s ->
+                            DropdownMenuItem(
+                                text = { Text(s.label) },
+                                onClick = { sort = s; sortMenu = false },
+                                trailingIcon = { if (s == sort) Icon(Icons.Filled.Check, null) },
+                            )
+                        }
+                        HorizontalDivider()
+                        DropdownMenuItem(
+                            text = { Text(if (current == MediaType.Anime) "Airing only" else "Publishing only") },
+                            onClick = { airingOnly = !airingOnly; sortMenu = false },
+                            trailingIcon = { if (airingOnly) Icon(Icons.Filled.Check, null) },
                         )
                     }
                 }
+                TypeToggle(current, onSelect = { app.currentType.value = it }, modifier = Modifier.padding(start = 4.dp))
             }
-            AnimatedVisibility(!online, enter = expandVertically(Motion.spec()), exit = shrinkVertically(Motion.spec())) {
-                Notice("Offline · changes will sync when you're back online")
+            AnimatedVisibility(searching, enter = expandVertically(Motion.spec()), exit = shrinkVertically(Motion.spec())) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Search your list") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.screen, vertical = 6.dp),
+                )
             }
-            AnimatedVisibility(online && error != null, enter = expandVertically(Motion.spec()), exit = shrinkVertically(Motion.spec())) {
-                Notice(error.orEmpty())
+            ScrollableTabRow(
+                selectedTabIndex = pager.currentPage,
+                containerColor = Color.Transparent,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                edgePadding = 8.dp,
+                divider = { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) },
+                indicator = { tabs ->
+                    if (pager.currentPage < tabs.size) {
+                        TabRowDefaults.PrimaryIndicator(
+                            Modifier.tabIndicatorOffset(tabs[pager.currentPage]),
+                            width = 28.dp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                },
+            ) {
+                ListFilter.entries.forEachIndexed { i, f ->
+                    Tab(
+                        selected = pager.currentPage == i,
+                        onClick = { scope.launch { pager.animateScrollToPage(i, animationSpec = Motion.spec()) } },
+                        text = { Text(f.label(current), style = MaterialTheme.typography.labelLarge) },
+                        selectedContentColor = MaterialTheme.colorScheme.onSurface,
+                        unselectedContentColor = MaterialTheme.colorScheme.outline,
+                    )
+                }
             }
-            run {
-                val shownType = current
-                HorizontalPager(state = pager, beyondViewportPageCount = 1, modifier = Modifier.fillMaxSize()) { page ->
-                    val filter = ListFilter.entries[page]
-                    val entries by remember(shownType, filter) { library.entries(shownType, filter) }
-                        .collectAsStateWithLifecycle(null)
-                    PullToRefreshBox(isRefreshing = syncing, onRefresh = { library.sync() }, modifier = Modifier.fillMaxSize()) {
-                        val list = entries
-                        when {
-                            list == null || (list.isEmpty() && !hasSynced) -> LazyColumn(Modifier.fillMaxSize()) {
-                                item { SkeletonRows() }
+        }
+        AnimatedVisibility(!online, enter = expandVertically(Motion.spec()), exit = shrinkVertically(Motion.spec())) {
+            Notice("Offline · changes sync when you're back online")
+        }
+        AnimatedVisibility(online && error != null, enter = expandVertically(Motion.spec()), exit = shrinkVertically(Motion.spec())) {
+            Notice(error.orEmpty())
+        }
+        val shownType = current
+        HorizontalPager(state = pager, beyondViewportPageCount = 1, modifier = Modifier.fillMaxSize()) { page ->
+            val filter = ListFilter.entries[page]
+            val entries by remember(shownType, filter) { library.entries(shownType, filter) }
+                .collectAsStateWithLifecycle(null)
+            PullToRefreshBox(isRefreshing = syncing, onRefresh = { library.sync() }, modifier = Modifier.fillMaxSize()) {
+                val raw = entries
+                val list = raw?.let { l ->
+                    l.filter { (!airingOnly || it.airing) && (query.isBlank() || it.title.contains(query.trim(), ignoreCase = true)) }
+                        .sortedBy(sort)
+                }
+                when {
+                    raw == null || list == null || (raw.isEmpty() && !hasSynced) -> LazyColumn(Modifier.fillMaxSize()) { item { SkeletonRows() } }
+                    raw.isEmpty() -> EmptyState(filter.label(shownType), onSearch)
+                    else -> LazyColumn(Modifier.fillMaxSize()) {
+                        item {
+                            val count = "${list.size} ${if (list.size == 1) "entry" else "entries"}"
+                            Text(
+                                listOfNotNull(count, lastSynced?.let { agoLabel(it, now) }).joinToString(" · "),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.outline,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                            )
+                        }
+                        if (list.isEmpty()) {
+                            item {
+                                Text(
+                                    "No matches",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth().padding(top = 40.dp),
+                                )
                             }
-                            list.isEmpty() -> EmptyState(filter.label(shownType), onSearch)
-                            else -> LazyColumn(Modifier.fillMaxSize()) {
-                                item {
-                                    Text(
-                                        "${list.size} ${if (list.size == 1) "entry" else "entries"}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        textAlign = TextAlign.Center,
-                                        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
-                                    )
-                                }
-                                items(list, key = { it.malId }) { e ->
-                                    EntryRow(
-                                        e = e,
-                                        type = shownType,
-                                        onOpen = { onOpen(shownType, e.malId) },
-                                        onEdit = { onEdit(shownType, e.malId) },
-                                        onPlus = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            scope.launch { library.increment(shownType, e.malId) }
-                                        },
-                                        modifier = Modifier.animateItem(),
-                                    )
-                                }
-                            }
+                        }
+                        items(list, key = { it.malId }) { e ->
+                            EntryRow(
+                                e = e,
+                                type = shownType,
+                                onOpen = { onOpen(shownType, e.malId) },
+                                onLongPress = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    quick = e
+                                },
+                                onPlus = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    scope.launch { library.increment(shownType, e.malId) }
+                                },
+                                modifier = Modifier.animateItem(),
+                            )
                         }
                     }
                 }
@@ -200,54 +330,52 @@ private fun EmptyState(tab: String, onSearch: () -> Unit) {
             ) {
                 Text("Nothing in $tab yet", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "Find something to add in Search.",
+                    "Find something to add in Discover.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                TextButton(onClick = onSearch) { Text("Search") }
+                TextButton(onClick = onSearch) { Text("Discover") }
             }
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun EntryRow(
     e: EntryEntity,
     type: MediaType,
     onOpen: () -> Unit,
-    onEdit: () -> Unit,
+    onLongPress: () -> Unit,
     onPlus: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier) {
-        Row(Modifier.fillMaxWidth().height(Dimens.rowHeight).clickable(onClick = onOpen)) {
+        Row(
+            Modifier.fillMaxWidth().height(Dimens.rowHeight)
+                .combinedClickable(onClick = onOpen, onLongClick = onLongPress),
+        ) {
             Cover(
                 e.cover,
-                Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp).width(Dimens.coverWidth - 8.dp).fillMaxHeight()
+                Modifier.padding(start = Dimens.screen, top = 8.dp, bottom = 8.dp).width(Dimens.coverWidth - 8.dp).fillMaxHeight()
                     .sharedCover(type, e.malId),
+                shape = RoundedCornerShape(8.dp),
             )
             Column(Modifier.weight(1f).fillMaxHeight().padding(start = 14.dp, top = 14.dp, bottom = 14.dp)) {
                 Text(e.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Row(Modifier.padding(top = 4.dp)) {
-                    Text(
-                        e.meta, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),
-                    )
-                    if (e.airing) {
-                        Text(
-                            if (type == MediaType.Anime) "Airing" else "Publishing",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
+                Text(
+                    listOfNotNull(
+                        e.meta.ifBlank { null },
+                        if (e.airing) (if (type == MediaType.Anime) "Airing" else "Publishing") else null,
+                    ).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
                 Spacer(Modifier.weight(1f))
                 ProgressBar(if (e.total > 0) e.progress / e.total.toFloat() else 0f)
                 Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (e.score > 0) {
-                        Icon(Icons.Filled.Star, contentDescription = "Score", modifier = Modifier.size(16.dp))
-                        Text(" ${e.score}", style = MaterialTheme.typography.labelLarge)
-                    }
-                    Spacer(Modifier.weight(1f))
                     AnimatedContent(
                         targetState = e.progress,
                         transitionSpec = {
@@ -259,21 +387,93 @@ private fun EntryRow(
                         Text("$p", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
                     }
                     Text(
-                        " / ${if (e.total > 0) e.total else "??"} ${type.unit()}",
-                        style = MaterialTheme.typography.bodyMedium,
+                        " / ${if (e.total > 0) e.total else "?"} ${type.unit()}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Spacer(Modifier.weight(1f))
+                    if (e.score > 0) {
+                        Icon(Icons.Filled.Star, contentDescription = "Score", modifier = Modifier.size(14.dp))
+                        Text(" ${e.score}", style = MaterialTheme.typography.labelMedium)
+                    }
                 }
             }
-            Column(
-                Modifier.fillMaxHeight().padding(horizontal = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-            ) {
-                RoundIconButton(Icons.Filled.Edit, "Edit ${e.title}", onEdit)
+            Box(Modifier.fillMaxHeight().padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
                 RoundIconButton(
                     Icons.Filled.Add, "Add one ${type.unit()}", onPlus,
                     enabled = e.total == 0 || e.progress < e.total,
                     accent = true,
                 )
+            }
+        }
+    }
+}
+
+/** Long-press: change progress, status and score without opening the editor. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun QuickSheet(
+    e: EntryEntity,
+    type: MediaType,
+    onDismiss: () -> Unit,
+    onSave: (status: String, progress: Int, score: Int) -> Unit,
+    onFullEdit: () -> Unit,
+) {
+    var progress by remember { mutableStateOf(e.progress) }
+    var status by remember { mutableStateOf(e.status) }
+    var score by remember { mutableStateOf(e.score) }
+    val max = if (e.total > 0) e.total else Int.MAX_VALUE
+    val chipColors = FilterChipDefaults.filterChipColors(
+        selectedContainerColor = MaterialTheme.colorScheme.onSurface,
+        selectedLabelColor = MaterialTheme.colorScheme.surface,
+    )
+
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.screen).navigationBarsPadding().padding(bottom = 16.dp)) {
+            Text(e.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+
+            Row(Modifier.fillMaxWidth().padding(top = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (type == MediaType.Anime) "Episode" else "Chapter", style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                RoundIconButton(Icons.Filled.Remove, "One less", { progress = (progress - 1).coerceAtLeast(0) }, enabled = progress > 0)
+                Text(
+                    "$progress / ${if (e.total > 0) e.total else "?"}",
+                    style = MaterialTheme.typography.titleMedium,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.width(96.dp),
+                )
+                RoundIconButton(Icons.Filled.Add, "One more", {
+                    progress = (progress + 1).coerceAtMost(max)
+                    if (e.total > 0 && progress >= e.total) status = "completed"
+                }, enabled = progress < max)
+            }
+
+            Text("Status", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ListFilter.entries.forEach { f ->
+                    val s = f.malStatus(type)
+                    FilterChip(selected = status == s, onClick = { status = s }, label = { Text(f.label(type)) }, colors = chipColors)
+                }
+            }
+
+            Text("Score", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(end = 8.dp)) {
+                items((0..10).toList()) { n ->
+                    FilterChip(
+                        selected = score == n,
+                        onClick = { score = n },
+                        label = { Text(if (n == 0) "–" else "$n") },
+                        colors = chipColors,
+                    )
+                }
+            }
+
+            Row(Modifier.fillMaxWidth().padding(top = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onFullEdit) { Text("Full editor") }
+                Spacer(Modifier.weight(1f))
+                Button(onClick = { onSave(status, progress, score) }, shape = RoundedCornerShape(50)) { Text("Save") }
             }
         }
     }

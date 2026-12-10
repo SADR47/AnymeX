@@ -6,7 +6,6 @@ import com.anymex.app.data.auth.NotLoggedInException
 import com.anymex.app.data.local.AppDatabase
 import com.anymex.app.data.local.EntryEntity
 import com.anymex.app.data.local.STATUS_REMOVED
-import com.anymex.app.data.local.WatchLog
 import com.anymex.app.data.remote.HttpStatusException
 import com.anymex.app.data.remote.ListItem
 import com.anymex.app.data.remote.MalApi
@@ -52,20 +51,8 @@ class LibraryRepository(
     private val schedulePush: () -> Unit,
 ) {
     private val dao get() = db.entries()
-    private val logDao get() = db.watchLog()
-
-    /** Progress steps made in this app, newest first. */
-    val log: Flow<List<WatchLog>> get() = logDao.observeAll()
-
     /** Every entry on both lists. */
     fun all(): Flow<List<EntryEntity>> = dao.observeAll()
-
-    private var seasonCache: List<Node>? = null
-    suspend fun seasonal(): List<Node> = seasonCache ?: run {
-        val d = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Tokyo"))
-        val season = when (d.monthValue) { in 1..3 -> "winter"; in 4..6 -> "spring"; in 7..9 -> "summer"; else -> "fall" }
-        api.seasonal(d.year, season).also { seasonCache = it }
-    }
 
     /** Someone else's public MAL anime list. */
     suspend fun userList(user: String): List<ListItem> = api.userList(user)
@@ -78,6 +65,10 @@ class LibraryRepository(
 
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
+
+    private val _lastSynced = MutableStateFlow<Long?>(null)
+    /** When the last successful sync finished (epoch millis), or null. */
+    val lastSynced: StateFlow<Long?> = _lastSynced
 
     /** Watching is sorted by most recently updated, like MAL; other tabs by title. */
     fun entries(type: MediaType, filter: ListFilter): Flow<List<EntryEntity>> =
@@ -116,6 +107,7 @@ class LibraryRepository(
                     val items = api.myList(type).map { it.toEntity(type) }
                     dao.replaceFromRemote(type.name, items)
                 }
+                _lastSynced.value = System.currentTimeMillis()
             } catch (_: NotLoggedInException) {
                 // Auth state flips to logged out; the login screen takes over.
             } catch (_: IOException) {
@@ -146,11 +138,7 @@ class LibraryRepository(
             dao.update(e.copy(progress = p, status = status, pendingSync = true, updatedAt = now()))
             e
         }
-        if (before != null) {
-            val done = before.total > 0 && before.progress + 1 >= before.total
-            logDao.insert(WatchLog(at = System.currentTimeMillis(), type = type.name, malId = id, title = before.title, delta = 1, finished = done))
-            schedulePush()
-        }
+        if (before != null) schedulePush()
         return before
     }
 
@@ -198,11 +186,6 @@ class LibraryRepository(
                 val n = change(e)
                 if (n == e) return@withTransaction false
                 dao.update(n.copy(pendingSync = true, updatedAt = now()))
-                val delta = (n.progress - e.progress).coerceAtLeast(0)
-                val finished = n.status == "completed" && e.status != "completed"
-                if (delta > 0 || finished) {
-                    logDao.insert(WatchLog(at = System.currentTimeMillis(), type = e.type, malId = e.malId, title = e.title, delta = delta, finished = finished))
-                }
                 true
             }
             if (changed) schedulePush()

@@ -85,7 +85,7 @@ class SampleSocialSource(
 
     private val sampleActivity = listOf(
         Activity("a1", riku, "finished Dandadan · rated 9", "2h"),
-        Activity("a2", mei, "earned the Marathoner badge", "4h"),
+        Activity("a2", mei, "rated Frieren 10", "4h"),
         Activity("a3", mei, "started Kaiju No. 8", "5h"),
         Activity("a4", sora, "is on Ep 5 of Solo Leveling", "yesterday"),
         Activity("a5", kenji, "added Frieren to plan to watch", "2d"),

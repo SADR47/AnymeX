@@ -120,39 +120,22 @@ private val MIGRATION_3_4 = object : Migration(3, 4) {
     }
 }
 
-@Database(entities = [EntryEntity::class, WatchLog::class], version = 4, exportSchema = false)
+/** Watch log removed (gamification deferred). */
+private val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("DROP TABLE IF EXISTS watch_log")
+    }
+}
+
+@Database(entities = [EntryEntity::class], version = 5, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun entries(): EntryDao
-    abstract fun watchLog(): WatchLogDao
 
     companion object {
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "anymex.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
     }
 }
 
-/** One progress step the user made in this app (for streaks, recaps and badges). */
-@Entity(tableName = "watch_log")
-data class WatchLog(
-    @androidx.room.PrimaryKey(autoGenerate = true) val id: Long = 0,
-    /** Epoch millis. */
-    val at: Long,
-    val type: String,
-    val malId: Long,
-    val title: String,
-    /** Episodes/chapters added by this step. */
-    val delta: Int,
-    /** This step completed the title. */
-    val finished: Boolean,
-)
-
-@Dao
-interface WatchLogDao {
-    @Insert
-    suspend fun insert(row: WatchLog)
-
-    @Query("SELECT * FROM watch_log ORDER BY at DESC")
-    fun observeAll(): Flow<List<WatchLog>>
-}
