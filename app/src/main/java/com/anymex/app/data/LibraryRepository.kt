@@ -7,6 +7,10 @@ import com.anymex.app.data.local.EntryEntity
 import com.anymex.app.data.remote.ListItem
 import com.anymex.app.data.remote.HttpStatusException
 import com.anymex.app.data.remote.MalApi
+import com.anymex.app.data.remote.Details
+import com.anymex.app.data.remote.Node
+import androidx.room.withTransaction
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -89,6 +93,58 @@ class LibraryRepository(
                 }
                 dao.markSynced(e.type, e.malId, e.progress, e.status, e.score)
             }
+        }
+    }
+
+    fun entry(type: MediaType, id: Long): Flow<EntryEntity?> = db.entries().observeOne(type.name, id)
+
+    fun idsInList(type: MediaType): Flow<Set<Long>> = db.entries().observeIds(type.name).map { it.toSet() }
+
+    suspend fun search(type: MediaType, query: String): List<Node> = api.search(type, query)
+
+    suspend fun details(type: MediaType, id: Long): Details = api.details(type, id)
+
+    /** Add to the list as Planned; saved locally, pushed in the background. */
+    fun add(type: MediaType, id: Long, title: String, cover: String?, total: Int) {
+        scope.launch {
+            db.entries().insert(
+                EntryEntity(
+                    type = type.name, malId = id, title = title, cover = cover,
+                    status = ListFilter.Planned.malStatuses(type).first(),
+                    score = 0, progress = 0, total = total, updatedAt = null, pendingSync = true,
+                ),
+            )
+            schedulePush()
+        }
+    }
+
+    fun setStatus(type: MediaType, id: Long, filter: ListFilter) = edit(type, id) {
+        val s = filter.malStatuses(type).first()
+        it.copy(status = s, progress = if (s == "completed" && it.total > 0) it.total else it.progress)
+    }
+
+    fun setProgress(type: MediaType, id: Long, value: Int) = edit(type, id) {
+        val p = if (it.total > 0) value.coerceIn(0, it.total) else value.coerceAtLeast(0)
+        val status = when {
+            it.total > 0 && p >= it.total -> "completed"
+            p > 0 && it.status.startsWith("plan_to") -> ListFilter.Watching.malStatuses(type).first()
+            else -> it.status
+        }
+        it.copy(progress = p, status = status)
+    }
+
+    fun setScore(type: MediaType, id: Long, score: Int) = edit(type, id) { it.copy(score = score.coerceIn(0, 10)) }
+
+    private fun edit(type: MediaType, id: Long, change: (EntryEntity) -> EntryEntity) {
+        scope.launch {
+            val changed = db.withTransaction {
+                val e = db.entries().get(type.name, id) ?: return@withTransaction false
+                val n = change(e)
+                if (n == e) return@withTransaction false
+                db.entries().update(n.copy(pendingSync = true))
+                true
+            }
+            if (changed) schedulePush()
         }
     }
 

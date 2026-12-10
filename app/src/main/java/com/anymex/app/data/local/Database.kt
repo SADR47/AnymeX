@@ -77,6 +77,15 @@ interface EntryDao {
         return true
     }
 
+    @Query("SELECT * FROM entries WHERE type = :type AND malId = :id")
+    fun observeOne(type: String, id: Long): Flow<EntryEntity?>
+
+    @Query("SELECT malId FROM entries WHERE type = :type")
+    fun observeIds(type: String): Flow<List<Long>>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(e: EntryEntity)
+
     @Query("DELETE FROM entries")
     suspend fun clear()
 

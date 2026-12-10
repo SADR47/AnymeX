@@ -97,7 +97,7 @@ fun AnymeXNavHost(app: AnymeXApp, nav: NavHostController = rememberNavController
                 LibraryScreen(app.settings, app.library, onOpen = { t, id -> nav.navigate(Routes.details(t, id)) })
             }
             composable(Routes.SEARCH) {
-                SearchScreen(onOpen = { t, id -> nav.navigate(Routes.details(t, id)) })
+                SearchScreen(app.library, onOpen = { t, id -> nav.navigate(Routes.details(t, id)) })
             }
             composable(Routes.SETTINGS) { SettingsScreen(app) }
             composable(
@@ -109,7 +109,7 @@ fun AnymeXNavHost(app: AnymeXApp, nav: NavHostController = rememberNavController
             ) { e ->
                 val type = MediaType.valueOf(e.arguments?.getString("type") ?: MediaType.Anime.name)
                 val id = e.arguments?.getLong("id") ?: 0L
-                DetailsScreen(type, id, onBack = { nav.popBackStack() })
+                DetailsScreen(app.library, type, id, onBack = { nav.popBackStack() })
             }
         }
     }

@@ -9,6 +9,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.FormBody
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -47,6 +48,24 @@ data class ListStatus(
 @Serializable
 data class Me(val name: String)
 
+@Serializable
+data class SearchPage(val data: List<SearchItem> = emptyList())
+
+@Serializable
+data class SearchItem(val node: Node)
+
+@Serializable
+data class Details(
+    val id: Long,
+    val title: String,
+    @SerialName("main_picture") val picture: Picture? = null,
+    val synopsis: String? = null,
+    @SerialName("num_episodes") val numEpisodes: Int? = null,
+    @SerialName("num_chapters") val numChapters: Int? = null,
+) {
+    fun total(type: MediaType): Int = (if (type == MediaType.Anime) numEpisodes else numChapters) ?: 0
+}
+
 class MalApi(
     private val http: OkHttpClient,
     private val auth: MalAuth,
@@ -69,6 +88,28 @@ class MalApi(
         }
         return out
     }
+
+    suspend fun search(type: MediaType, query: String): List<Node> {
+        val url = BASE.toHttpUrl().newBuilder()
+            .addPathSegment(type.path)
+            .addQueryParameter("q", query.take(64))
+            .addQueryParameter("limit", "25")
+            .addQueryParameter("fields", type.countField)
+            .build()
+        return json.decodeFromString<SearchPage>(get(url.toString())).data.map { it.node }
+    }
+
+    suspend fun details(type: MediaType, id: Long): Details {
+        val url = BASE.toHttpUrl().newBuilder()
+            .addPathSegment(type.path)
+            .addPathSegment(id.toString())
+            .addQueryParameter("fields", "synopsis,${type.countField}")
+            .build()
+        return json.decodeFromString(get(url.toString()))
+    }
+
+    private val MediaType.path get() = if (this == MediaType.Anime) "anime" else "manga"
+    private val MediaType.countField get() = if (this == MediaType.Anime) "num_episodes" else "num_chapters"
 
     /** Write one entry's status/progress/score to the user's MAL list. */
     suspend fun updateListStatus(type: MediaType, id: Long, status: String, progress: Int, score: Int) {
