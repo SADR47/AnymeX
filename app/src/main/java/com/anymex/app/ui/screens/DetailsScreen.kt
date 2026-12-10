@@ -119,11 +119,7 @@ fun DetailsScreen(app: AnymeXApp, type: MediaType, id: Long, onBack: () -> Unit,
             "",
             onBack = onBack,
             actions = {
-                if (title.isNotBlank()) {
-                    IconButton(onClick = { recommending = true }) {
-                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Recommend to a friend")
-                    }
-                }
+                // Recommend to a friend comes back once the friends backend can deliver it.
             },
         )
         Column(

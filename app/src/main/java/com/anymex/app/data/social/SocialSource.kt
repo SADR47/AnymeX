@@ -6,7 +6,6 @@ import com.anymex.app.data.remote.ListItem
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
 /** A friend. [malName] is set for people followed by MyAnimeList username (real data). */
@@ -30,7 +29,7 @@ data class ShelfItem(val type: MediaType, val malId: Long, val title: String, va
 data class Shelf(val watching: List<ShelfItem>, val topRated: List<ShelfItem>, val recent: List<String>)
 
 /**
- * Everything the Friends tab needs. [SampleSocialSource] fills it until the backend exists;
+ * Everything the Friends tab needs. [MalSocialSource] fills it from MyAnimeList until the backend exists;
  * a Supabase implementation drops in behind the same interface.
  */
 interface SocialSource {
@@ -59,65 +58,60 @@ interface SocialSource {
 private val MAL_NAME = Regex("^[A-Za-z0-9_-]{2,16}$")
 fun isMalUsername(s: String) = MAL_NAME.matches(s.trim())
 
-class SampleSocialSource(
+/**
+ * Real data only: people the user follows by MyAnimeList username, and what their public MAL lists show.
+ * No made-up people. Friend requests, hearts and recommendations need the backend, so they do nothing yet.
+ */
+class MalSocialSource(
     private val prefs: SharedPreferences,
     private val malList: suspend (String) -> List<ListItem>,
 ) : SocialSource {
-    private val riku = Person("riku", "Riku")
-    private val mei = Person("mei", "Mei")
-    private val sora = Person("sora", "Sora")
-    private val kenji = Person("kenji", "Kenji")
-    private val samples = listOf(riku, mei, sora, kenji)
-    private val strangers = listOf(
-        Person("aki", "Aki"), Person("hana", "Hana"), Person("yuto", "Yuto"),
-        Person("nami", "Nami"), Person("ren", "Ren"),
-    )
-
     private val follows = MutableStateFlow(prefs.getStringSet(KEY_FOLLOWS, emptySet()).orEmpty().toSet())
-    private val sent = MutableStateFlow<List<Activity>>(emptyList())
+    private val cache = mutableMapOf<String, List<ListItem>>()
 
     private fun malPerson(name: String) = Person("mal:$name", name, malName = name)
 
+    private suspend fun listFor(name: String): List<ListItem> =
+        cache[name] ?: malList(name).also { cache[name] = it }
+
+    /** Every followed person's list, newest update first; people whose list fails to load are skipped. */
+    private suspend fun lists(names: Set<String>): List<Pair<Person, ListItem>> =
+        names.flatMap { name ->
+            val p = malPerson(name)
+            runCatching { listFor(name) }.getOrDefault(emptyList()).map { p to it }
+        }.sortedByDescending { it.second.listStatus.updatedAt.orEmpty() }
+
     override fun friends(): Flow<List<Person>> =
-        follows.map { names -> names.sortedBy { it.lowercase() }.map(::malPerson) + samples }
+        follows.map { names -> names.sortedBy { it.lowercase() }.map(::malPerson) }
 
-    override fun watching(): Flow<List<FriendWatching>> = flowOf(watchingSample())
-
-    private val sampleActivity = listOf(
-        Activity("a1", riku, "finished Dandadan · rated 9", "2h"),
-        Activity("a2", mei, "rated Frieren 10", "4h"),
-        Activity("a3", mei, "started Kaiju No. 8", "5h"),
-        Activity("a4", sora, "is on Ep 5 of Solo Leveling", "yesterday"),
-        Activity("a5", kenji, "added Frieren to plan to watch", "2d"),
-    )
-
-    override fun activity(): Flow<List<Activity>> = sent.map { it + sampleActivity }
-
-    override suspend fun searchPeople(query: String): List<Person> {
-        val q = query.trim()
-        if (q.isEmpty()) return emptyList()
-        return strangers.filter { it.name.contains(q, ignoreCase = true) }
+    override fun watching(): Flow<List<FriendWatching>> = follows.map { names ->
+        lists(names).filter { it.second.listStatus.status == "watching" }.take(20).map { (p, item) ->
+            val total = item.node.numEpisodes ?: 0
+            val ep = item.listStatus.episodesWatched ?: 0
+            FriendWatching(p, MediaType.Anime, item.node.id, item.node.title, item.node.cover, if (total > 0) "Ep $ep/$total" else "Ep $ep")
+        }
     }
+
+    override fun activity(): Flow<List<Activity>> = follows.map { names ->
+        val now = System.currentTimeMillis()
+        lists(names).take(30).map { (p, item) ->
+            Activity("${p.id}:${item.node.id}", p, line(item).replaceFirstChar(Char::lowercase), ago(item.listStatus.updatedAt, now))
+        }
+    }
+
+    override suspend fun searchPeople(query: String): List<Person> = emptyList()
 
     override val requested = MutableStateFlow<Set<String>>(emptySet())
-    override suspend fun requestFriend(person: Person) {
-        requested.value = requested.value + person.id
-    }
+    override suspend fun requestFriend(person: Person) = Unit
 
     override val hearted = MutableStateFlow<Set<String>>(emptySet())
-    override fun toggleHeart(activityId: String) {
-        val h = hearted.value
-        hearted.value = if (activityId in h) h - activityId else h + activityId
-    }
+    override fun toggleHeart(activityId: String) = Unit
 
-    override suspend fun recommend(to: Person, title: String) {
-        val me = Person("me", "You")
-        sent.value = listOf(Activity("r${System.currentTimeMillis()}", me, "recommended $title to ${to.name}", "now")) + sent.value
-    }
+    override suspend fun recommend(to: Person, title: String) = Unit
 
     override suspend fun followMal(username: String): Person {
         val name = username.trim()
-        malList(name) // throws for unknown or private users
+        cache[name] = malList(name) // throws for unknown or private users
         follows.value = follows.value + name
         prefs.edit().putStringSet(KEY_FOLLOWS, follows.value).apply()
         return malPerson(name)
@@ -126,51 +120,48 @@ class SampleSocialSource(
     override fun unfollow(person: Person) {
         val name = person.malName ?: return
         follows.value = follows.value - name
+        cache.remove(name)
         prefs.edit().putStringSet(KEY_FOLLOWS, follows.value).apply()
     }
 
     override suspend fun shelf(person: Person): Shelf {
-        val mal = person.malName
-        if (mal != null) {
-            val list = malList(mal)
-            fun ListItem.item(line: String) = ShelfItem(MediaType.Anime, node.id, node.title, node.cover, line)
-            val watching = list.filter { it.listStatus.status == "watching" }.map {
-                val total = it.node.numEpisodes ?: 0
-                val ep = it.listStatus.episodesWatched ?: 0
-                it.item(if (total > 0) "Ep $ep/$total" else "Ep $ep")
-            }
-            val top = list.filter { it.listStatus.status == "completed" && it.listStatus.score > 0 }
-                .sortedByDescending { it.listStatus.score }.take(10).map { it.item("★ ${it.listStatus.score}") }
-            val recent = list.take(5).map {
-                val s = it.listStatus
-                when (s.status) {
-                    "completed" -> "Finished ${it.node.title}" + if (s.score > 0) " · rated ${s.score}" else ""
-                    "watching" -> "Watching ${it.node.title} · Ep ${s.episodesWatched ?: 0}"
-                    "plan_to_watch" -> "Plans to watch ${it.node.title}"
-                    "dropped" -> "Dropped ${it.node.title}"
-                    else -> "Updated ${it.node.title}"
-                }
-            }
-            return Shelf(watching, top, recent)
+        val mal = person.malName ?: return Shelf(emptyList(), emptyList(), emptyList())
+        val list = listFor(mal)
+        fun ListItem.item(line: String) = ShelfItem(MediaType.Anime, node.id, node.title, node.cover, line)
+        val watching = list.filter { it.listStatus.status == "watching" }.map {
+            val total = it.node.numEpisodes ?: 0
+            val ep = it.listStatus.episodesWatched ?: 0
+            it.item(if (total > 0) "Ep $ep/$total" else "Ep $ep")
         }
-        val mine = watchingSample().filter { it.friend.id == person.id }
-            .map { ShelfItem(it.type, it.malId, it.title, it.cover, it.progress) }
-        val top = listOf(
-            ShelfItem(MediaType.Anime, 5114, "Fullmetal Alchemist: Brotherhood", null, "★ 10"),
-            ShelfItem(MediaType.Anime, 9253, "Steins;Gate", null, "★ 10"),
-            ShelfItem(MediaType.Anime, 11061, "Hunter x Hunter", null, "★ 9"),
-        )
-        val recent = sampleActivity.filter { it.friend.id == person.id }.map { it.text.replaceFirstChar(Char::uppercase) }
-        return Shelf(mine, top, recent)
+        val top = list.filter { it.listStatus.status == "completed" && it.listStatus.score > 0 }
+            .sortedByDescending { it.listStatus.score }.take(10).map { it.item("★ ${it.listStatus.score}") }
+        val recent = list.sortedByDescending { it.listStatus.updatedAt.orEmpty() }.take(5).map(::line)
+        return Shelf(watching, top, recent)
     }
 
-    private fun watchingSample() = listOf(
-        FriendWatching(riku, MediaType.Anime, 52991, "Frieren", progress = "Ep 18/28"),
-        FriendWatching(mei, MediaType.Anime, 57334, "Dandadan", progress = "Ep 9/12"),
-        FriendWatching(sora, MediaType.Anime, 52299, "Solo Leveling", progress = "Ep 5/12"),
-        FriendWatching(kenji, MediaType.Anime, 40748, "Jujutsu Kaisen", progress = "Ep 21/24"),
-        FriendWatching(mei, MediaType.Anime, 52588, "Kaiju No. 8", progress = "Ep 3/12"),
-    )
+    private fun line(it: ListItem): String {
+        val s = it.listStatus
+        return when (s.status) {
+            "completed" -> "Finished ${it.node.title}" + if (s.score > 0) " · rated ${s.score}" else ""
+            "watching" -> "Watching ${it.node.title} · Ep ${s.episodesWatched ?: 0}"
+            "plan_to_watch" -> "Plans to watch ${it.node.title}"
+            "dropped" -> "Dropped ${it.node.title}"
+            "on_hold" -> "Paused ${it.node.title}"
+            else -> "Updated ${it.node.title}"
+        }
+    }
+
+    private fun ago(iso: String?, now: Long): String {
+        val then = iso?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
+            ?: return ""
+        val mins = (now - then) / 60_000
+        return when {
+            mins < 60 -> "${mins.coerceAtLeast(1)}m"
+            mins < 24 * 60 -> "${mins / 60}h"
+            mins < 7 * 24 * 60 -> "${mins / (24 * 60)}d"
+            else -> "${mins / (7 * 24 * 60)}w"
+        }
+    }
 
     private companion object {
         const val KEY_FOLLOWS = "mal_follows"

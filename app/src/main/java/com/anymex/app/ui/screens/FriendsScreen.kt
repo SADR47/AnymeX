@@ -150,7 +150,7 @@ fun FriendsScreen(app: AnymeXApp, onOpen: (MediaType, Long) -> Unit, onFriend: (
                 }) { Icon(Icons.Filled.PersonAdd, contentDescription = "Invite friends") }
             },
         ) {
-            SearchField(query, { query = it }, "Find people or a MAL username")
+            SearchField(query, { query = it }, "Follow a MyAnimeList username")
         }
 
         if (query.isNotBlank()) {
@@ -195,6 +195,20 @@ fun FriendsScreen(app: AnymeXApp, onOpen: (MediaType, Long) -> Unit, onFriend: (
                     }
                 }
             }
+        } else if (friends.isEmpty()) {
+            Column(
+                Modifier.fillMaxWidth().padding(top = 96.dp, start = 32.dp, end = 32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(Dimens.gapS),
+            ) {
+                Text("No friends yet", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Type a friend's MyAnimeList username above to follow their list.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
         } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Dimens.section)) {
             item {
                 LazyRow(
@@ -213,8 +227,8 @@ fun FriendsScreen(app: AnymeXApp, onOpen: (MediaType, Long) -> Unit, onFriend: (
                     }
                 }
             }
-            item { SectionHeader("Friends are watching") }
-            item {
+            if (watching.isNotEmpty()) item { SectionHeader("Friends are watching") }
+            if (watching.isNotEmpty()) item {
                 PosterRow {
                     items(watching, key = { it.friend.id + it.malId }) { w ->
                         Poster(
@@ -230,11 +244,11 @@ fun FriendsScreen(app: AnymeXApp, onOpen: (MediaType, Long) -> Unit, onFriend: (
                     }
                 }
             }
-            item { SectionHeader("Activity") }
-            items(activity, key = { it.id }) { a ->
-                ActivityRow(a, a.id in hearted, onHeart = { social.toggleHeart(a.id) }, onFriend = { onFriend(a.friend.id) })
+            if (activity.isNotEmpty()) {
+                item { SectionHeader("Activity") }
+                items(activity, key = { it.id }) { a -> ActivityRow(a, onFriend = { onFriend(a.friend.id) }) }
+                item { CaughtUp() }
             }
-            item { CaughtUp() }
         }
     }
 }
@@ -265,7 +279,7 @@ private fun PersonRow(
 }
 
 @Composable
-private fun ActivityRow(a: Activity, hearted: Boolean, onHeart: () -> Unit, onFriend: () -> Unit) {
+private fun ActivityRow(a: Activity, onFriend: () -> Unit) {
     val mine = a.friend.id == "me"
     Row(
         Modifier.fillMaxWidth().padding(start = Dimens.screen, end = 4.dp, top = 4.dp, bottom = 4.dp),
@@ -282,16 +296,6 @@ private fun ActivityRow(a: Activity, hearted: Boolean, onHeart: () -> Unit, onFr
                 style = MaterialTheme.typography.bodyMedium,
             )
             Text(a.ago, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        if (!mine) {
-            IconButton(onClick = onHeart) {
-                Icon(
-                    if (hearted) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                    contentDescription = if (hearted) "Remove heart" else "Heart",
-                    tint = if (hearted) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
         }
     }
 }
@@ -340,7 +344,7 @@ fun FriendScreen(app: AnymeXApp, id: String, onBack: () -> Unit, onOpen: (MediaT
             if (person != null) {
                 ProfileBlock(
                     person.name, person.avatarUrl,
-                    if (person.malName != null) "Followed on MyAnimeList" else "Friend · sample",
+                    if (person.malName != null) "Followed on MyAnimeList" else "Friend",
                 )
             }
         }
