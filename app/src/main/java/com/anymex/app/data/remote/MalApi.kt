@@ -28,6 +28,21 @@ data class ListItem(val node: Node, @SerialName("list_status") val listStatus: L
 data class Picture(val medium: String? = null, val large: String? = null)
 
 @Serializable
+data class AltTitles(val en: String? = null, val ja: String? = null)
+
+@Serializable
+data class Named(val name: String = "")
+
+@Serializable
+data class AuthorRef(val node: Person = Person())
+
+@Serializable
+data class Person(
+    @SerialName("first_name") val firstName: String? = null,
+    @SerialName("last_name") val lastName: String? = null,
+)
+
+@Serializable
 data class Season(val year: Int? = null, val season: String? = null)
 
 @Serializable
@@ -43,7 +58,17 @@ data class Node(
     val status: String? = null,
     val synopsis: String? = null,
     val mean: Double? = null,
+    val rank: Int? = null,
+    @SerialName("alternative_titles") val altTitles: AltTitles? = null,
+    val genres: List<Named> = emptyList(),
+    val studios: List<Named> = emptyList(),
+    val authors: List<AuthorRef> = emptyList(),
 ) {
+    /** Studio for anime, author(s) for manga. */
+    fun creators(): String? = (studios.map { it.name }.ifEmpty {
+        authors.map { listOfNotNull(it.node.firstName, it.node.lastName).filter { s -> s.isNotBlank() }.joinToString(" ") }
+    }).filter { it.isNotBlank() }.take(2).joinToString(", ").ifBlank { null }
+
     fun total(type: MediaType): Int = (if (type == MediaType.Anime) numEpisodes else numChapters) ?: 0
 
     val cover: String? get() = picture?.medium ?: picture?.large
@@ -159,7 +184,11 @@ class MalApi(
         val url = BASE.toHttpUrl().newBuilder()
             .addPathSegment(type.path)
             .addPathSegment(id.toString())
-            .addQueryParameter("fields", "synopsis,mean,${type.nodeFields}")
+            .addQueryParameter(
+                "fields",
+                "synopsis,mean,rank,alternative_titles,genres," +
+                    (if (type == MediaType.Anime) "studios," else "authors{first_name,last_name},") + type.nodeFields,
+            )
             .build()
         return json.decodeFromString(get(url.toString()))
     }
