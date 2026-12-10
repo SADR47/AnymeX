@@ -2,4 +2,10 @@
     <style name="Theme.AnymeX" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/launch_bg</item>
     </style>
+
+    <style name="Theme.AnymeX.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/launch_bg</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash</item>
+        <item name="postSplashScreenTheme">@style/Theme.AnymeX</item>
+    </style>
 </resources>

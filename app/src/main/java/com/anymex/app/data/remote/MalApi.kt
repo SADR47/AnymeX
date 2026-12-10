@@ -25,16 +25,61 @@ data class Paging(val next: String? = null)
 data class ListItem(val node: Node, @SerialName("list_status") val listStatus: ListStatus)
 
 @Serializable
+data class Picture(val medium: String? = null, val large: String? = null)
+
+@Serializable
+data class Season(val year: Int? = null, val season: String? = null)
+
+@Serializable
 data class Node(
     val id: Long,
     val title: String,
     @SerialName("main_picture") val picture: Picture? = null,
     @SerialName("num_episodes") val numEpisodes: Int? = null,
     @SerialName("num_chapters") val numChapters: Int? = null,
-)
+    @SerialName("media_type") val mediaType: String? = null,
+    @SerialName("start_season") val startSeason: Season? = null,
+    @SerialName("start_date") val startDate: String? = null,
+    val status: String? = null,
+    val synopsis: String? = null,
+    val mean: Double? = null,
+) {
+    fun total(type: MediaType): Int = (if (type == MediaType.Anime) numEpisodes else numChapters) ?: 0
 
-@Serializable
-data class Picture(val medium: String? = null, val large: String? = null)
+    val cover: String? get() = picture?.medium ?: picture?.large
+
+    val airing: Boolean get() = status == "currently_airing" || status == "currently_publishing"
+
+    /** "TV · 2017 fall", "Manga · 2019" */
+    fun meta(): String {
+        val kind = mediaType?.let(::prettyType)
+        val season = startSeason?.let { listOfNotNull(it.year?.toString(), it.season).joinToString(" ") }
+            ?.takeIf { it.isNotBlank() }
+            ?: startDate?.take(4)
+        return listOfNotNull(kind, season).joinToString(" · ")
+    }
+
+    fun statusLabel(): String? = when (status) {
+        "finished_airing", "finished" -> "Finished"
+        "currently_airing" -> "Airing"
+        "currently_publishing" -> "Publishing"
+        "not_yet_aired" -> "Not yet aired"
+        "not_yet_published" -> "Not yet published"
+        "on_hiatus" -> "On hiatus"
+        "discontinued" -> "Discontinued"
+        else -> null
+    }
+}
+
+private fun prettyType(t: String): String? = when (t) {
+    "unknown", "" -> null
+    "tv" -> "TV"
+    "ova", "ona", "pv", "cm" -> t.uppercase()
+    "tv_special" -> "TV special"
+    "light_novel" -> "Light novel"
+    "one_shot" -> "One-shot"
+    else -> t.replace('_', ' ').replaceFirstChar { it.uppercase() }
+}
 
 @Serializable
 data class ListStatus(
@@ -49,22 +94,12 @@ data class ListStatus(
 data class Me(val name: String)
 
 @Serializable
-data class SearchPage(val data: List<SearchItem> = emptyList())
+private data class SearchPage(val data: List<SearchItem> = emptyList())
 
 @Serializable
-data class SearchItem(val node: Node)
+private data class SearchItem(val node: Node)
 
-@Serializable
-data class Details(
-    val id: Long,
-    val title: String,
-    @SerialName("main_picture") val picture: Picture? = null,
-    val synopsis: String? = null,
-    @SerialName("num_episodes") val numEpisodes: Int? = null,
-    @SerialName("num_chapters") val numChapters: Int? = null,
-) {
-    fun total(type: MediaType): Int = (if (type == MediaType.Anime) numEpisodes else numChapters) ?: 0
-}
+class HttpStatusException(val code: Int) : IOException("MyAnimeList error $code")
 
 class MalApi(
     private val http: OkHttpClient,
@@ -75,12 +110,9 @@ class MalApi(
 
     /** The user's whole anime or manga list, following pagination. */
     suspend fun myList(type: MediaType): List<ListItem> {
-        val (path, count) = when (type) {
-            MediaType.Anime -> "animelist" to "num_episodes"
-            MediaType.Manga -> "mangalist" to "num_chapters"
-        }
+        val path = if (type == MediaType.Anime) "animelist" else "mangalist"
         val out = mutableListOf<ListItem>()
-        var url: String? = "$BASE/users/@me/$path?fields=list_status,$count&limit=1000&nsfw=true"
+        var url: String? = "$BASE/users/@me/$path?fields=list_status,${type.nodeFields}&limit=1000&nsfw=true"
         while (url != null) {
             val page = json.decodeFromString<ListPage>(get(url))
             out += page.data
@@ -94,36 +126,44 @@ class MalApi(
             .addPathSegment(type.path)
             .addQueryParameter("q", query.take(64))
             .addQueryParameter("limit", "25")
-            .addQueryParameter("fields", type.countField)
+            .addQueryParameter("fields", type.nodeFields)
             .build()
         return json.decodeFromString<SearchPage>(get(url.toString())).data.map { it.node }
     }
 
-    suspend fun details(type: MediaType, id: Long): Details {
+    suspend fun details(type: MediaType, id: Long): Node {
         val url = BASE.toHttpUrl().newBuilder()
             .addPathSegment(type.path)
             .addPathSegment(id.toString())
-            .addQueryParameter("fields", "synopsis,${type.countField}")
+            .addQueryParameter("fields", "synopsis,mean,${type.nodeFields}")
             .build()
         return json.decodeFromString(get(url.toString()))
     }
 
-    private val MediaType.path get() = if (this == MediaType.Anime) "anime" else "manga"
-    private val MediaType.countField get() = if (this == MediaType.Anime) "num_episodes" else "num_chapters"
-
     /** Write one entry's status/progress/score to the user's MAL list. */
     suspend fun updateListStatus(type: MediaType, id: Long, status: String, progress: Int, score: Int) {
-        val (path, field) = when (type) {
-            MediaType.Anime -> "anime" to "num_watched_episodes"
-            MediaType.Manga -> "manga" to "num_chapters_read"
-        }
+        val field = if (type == MediaType.Anime) "num_watched_episodes" else "num_chapters_read"
         val body = FormBody.Builder()
             .add("status", status)
             .add(field, progress.toString())
             .add("score", score.toString())
             .build()
-        execute { it.url("$BASE/$path/$id/my_list_status").patch(body) }
+        execute { it.url("$BASE/${type.path}/$id/my_list_status").patch(body) }
     }
+
+    /** Remove from the user's MAL list. Already gone (404) counts as done. */
+    suspend fun deleteListStatus(type: MediaType, id: Long) {
+        try {
+            execute { it.url("$BASE/${type.path}/$id/my_list_status").delete() }
+        } catch (e: HttpStatusException) {
+            if (e.code != 404) throw e
+        }
+    }
+
+    private val MediaType.path get() = if (this == MediaType.Anime) "anime" else "manga"
+    private val MediaType.nodeFields
+        get() = if (this == MediaType.Anime) "num_episodes,media_type,start_season,status"
+        else "num_chapters,media_type,start_date,status"
 
     private suspend fun get(url: String): String = execute { it.url(url) }
 
@@ -148,5 +188,3 @@ class MalApi(
         private const val BASE = "https://api.myanimelist.net/v2"
     }
 }
-
-class HttpStatusException(val code: Int) : IOException("MyAnimeList error $code")

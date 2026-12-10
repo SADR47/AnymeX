@@ -21,3 +21,11 @@ Make a signing key once (keep the .jks and passwords safe; losing them means tes
 keytool -genkeypair -v -keystore anymex-release.jks -alias anymex -keyalg RSA -keysize 4096 -validity 10000
 base64 -w0 anymex-release.jks   # value for KEYSTORE_BASE64
 ```
+
+## Releasing a version for testers
+Tag a commit and push the tag; CI builds the signed APK and attaches it to a GitHub Release:
+```
+git tag v0.2.0
+git push origin v0.2.0
+```
+Testers download `AnymeX-0.2.0.apk` from the Releases page. The repo is private, so each tester needs access to it (or make the repo public).

@@ -3,8 +3,12 @@ name: Build APK
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -15,10 +19,21 @@ jobs:
       KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
       KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
       KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-      VERSION_CODE: ${{ github.run_number }}
-      VERSION_NAME: 0.1.${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Version
+        # versionCode = commit count + 100, so it only ever goes up (updates install over the old app).
+        run: |
+          count=$(git rev-list --count HEAD)
+          echo "VERSION_CODE=$((count + 100))" >> "$GITHUB_ENV"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "VERSION_NAME=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+          else
+            echo "VERSION_NAME=0.1.$count" >> "$GITHUB_ENV"
+          fi
 
       - uses: actions/setup-java@v4
         with:
@@ -43,14 +58,24 @@ jobs:
 
       - name: Build signed release APK
         if: steps.keystore.outputs.signed == 'true'
-        run: gradle :app:assembleRelease
+        run: |
+          gradle :app:assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "AnymeX-$VERSION_NAME.apk"
 
       - name: Build debug APK (no signing key)
         if: steps.keystore.outputs.signed != 'true'
-        run: gradle :app:assembleDebug
+        run: |
+          gradle :app:assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk "AnymeX-$VERSION_NAME-debug.apk"
 
       - uses: actions/upload-artifact@v4
         with:
           name: AnymeX-${{ env.VERSION_NAME }}
-          path: app/build/outputs/apk/**/*.apk
+          path: AnymeX-*.apk
           if-no-files-found: error
+
+      - name: GitHub Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v') && steps.keystore.outputs.signed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" "AnymeX-$VERSION_NAME.apk" --title "AnymeX $VERSION_NAME" --generate-notes

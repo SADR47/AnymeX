@@ -1,20 +1,35 @@
 package com.anymex.app.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -23,15 +38,12 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import com.anymex.app.data.MediaType
 import com.anymex.app.AnymeXApp
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.anymex.app.ui.screens.LoginScreen
+import com.anymex.app.data.MediaType
 import com.anymex.app.ui.screens.DetailsScreen
+import com.anymex.app.ui.screens.EditorScreen
 import com.anymex.app.ui.screens.LibraryScreen
+import com.anymex.app.ui.screens.LoginScreen
 import com.anymex.app.ui.screens.SearchScreen
 import com.anymex.app.ui.screens.SettingsScreen
 
@@ -40,13 +52,15 @@ object Routes {
     const val SEARCH = "search"
     const val SETTINGS = "settings"
     const val DETAILS = "details/{type}/{id}"
+    const val EDIT = "edit/{type}/{id}"
     fun details(type: MediaType, id: Long) = "details/${type.name}/$id"
+    fun edit(type: MediaType, id: Long) = "edit/${type.name}/$id"
 }
 
 private data class TopLevel(val route: String, val label: String, val icon: ImageVector)
 
 private val topLevel = listOf(
-    TopLevel(Routes.LIBRARY, "Library", Icons.AutoMirrored.Filled.List),
+    TopLevel(Routes.LIBRARY, "My list", Icons.AutoMirrored.Filled.List),
     TopLevel(Routes.SEARCH, "Search", Icons.Filled.Search),
     TopLevel(Routes.SETTINGS, "Settings", Icons.Filled.Settings),
 )
@@ -63,53 +77,109 @@ fun AnymeXRoot(app: AnymeXApp) {
 }
 
 @Composable
+private fun AnimatedVisibilityScope.Scoped(content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalNavScope provides this, content = content)
+}
+
+private val typeArgs = listOf(
+    navArgument("type") { type = NavType.StringType },
+    navArgument("id") { type = NavType.LongType },
+)
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
 fun AnymeXNavHost(app: AnymeXApp, nav: NavHostController = rememberNavController()) {
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
-    val showBar = topLevel.any { it.route == route }
+    val showBar = route == null || topLevel.any { it.route == route }
 
-    Scaffold(
-        bottomBar = {
-            if (showBar) NavigationBar {
+    fun openTab(r: String) = nav.navigate(r) {
+        popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        SharedTransitionLayout(Modifier.weight(1f)) {
+            CompositionLocalProvider(LocalSharedScope provides this) {
+                NavHost(
+                    navController = nav,
+                    startDestination = Routes.LIBRARY,
+                    enterTransition = { fadeIn(Motion.spec()) + slideInHorizontally(Motion.spec()) { it / 8 } },
+                    exitTransition = { fadeOut(Motion.spec(200)) },
+                    popEnterTransition = { fadeIn(Motion.spec()) },
+                    popExitTransition = { fadeOut(Motion.spec(200)) + slideOutHorizontally(Motion.spec()) { it / 8 } },
+                ) {
+                    composable(
+                        Routes.LIBRARY,
+                        enterTransition = { fadeIn(Motion.spec()) },
+                        popEnterTransition = { fadeIn(Motion.spec()) },
+                    ) {
+                        Scoped {
+                            LibraryScreen(
+                                app,
+                                onOpen = { t, id -> nav.navigate(Routes.details(t, id)) },
+                                onEdit = { t, id -> nav.navigate(Routes.edit(t, id)) },
+                                onSearch = { openTab(Routes.SEARCH) },
+                            )
+                        }
+                    }
+                    composable(
+                        Routes.SEARCH,
+                        enterTransition = { fadeIn(Motion.spec()) },
+                        popEnterTransition = { fadeIn(Motion.spec()) },
+                    ) {
+                        Scoped { SearchScreen(app, onOpen = { t, id -> nav.navigate(Routes.details(t, id)) }) }
+                    }
+                    composable(
+                        Routes.SETTINGS,
+                        enterTransition = { fadeIn(Motion.spec()) },
+                        popEnterTransition = { fadeIn(Motion.spec()) },
+                    ) { Scoped { SettingsScreen(app) } }
+                    composable(Routes.DETAILS, arguments = typeArgs) { e ->
+                        val type = MediaType.valueOf(e.arguments?.getString("type") ?: MediaType.Anime.name)
+                        val id = e.arguments?.getLong("id") ?: 0L
+                        Scoped {
+                            DetailsScreen(
+                                app, type, id,
+                                onBack = { nav.popBackStack() },
+                                onEdit = { nav.navigate(Routes.edit(type, id)) },
+                            )
+                        }
+                    }
+                    composable(
+                        Routes.EDIT,
+                        arguments = typeArgs,
+                        // The editor slides up as a full page and slides back down.
+                        enterTransition = { slideInVertically(Motion.spec()) { it } + fadeIn(Motion.spec(200)) },
+                        exitTransition = { fadeOut(Motion.spec(200)) },
+                        popEnterTransition = { fadeIn(Motion.spec()) },
+                        popExitTransition = { slideOutVertically(Motion.spec()) { it } + fadeOut(Motion.spec(200)) },
+                    ) { e ->
+                        val type = MediaType.valueOf(e.arguments?.getString("type") ?: MediaType.Anime.name)
+                        val id = e.arguments?.getLong("id") ?: 0L
+                        Scoped { EditorScreen(app, type, id, onClose = { nav.popBackStack() }) }
+                    }
+                }
+            }
+        }
+        AnimatedVisibility(
+            visible = showBar,
+            enter = slideInVertically(Motion.spec()) { it } + fadeIn(Motion.spec()),
+            exit = slideOutVertically(Motion.spec()) { it } + fadeOut(Motion.spec(200)),
+        ) {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                 topLevel.forEach { item ->
                     NavigationBarItem(
                         selected = route == item.route,
-                        onClick = {
-                            nav.navigate(item.route) {
-                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
+                        onClick = { openTab(item.route) },
                         icon = { Icon(item.icon, contentDescription = null) },
                         label = { Text(item.label) },
+                        colors = NavigationBarItemDefaults.colors(
+                            indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                        ),
                     )
                 }
-            }
-        },
-    ) { padding ->
-        NavHost(
-            navController = nav,
-            startDestination = Routes.LIBRARY,
-            modifier = Modifier.padding(padding).consumeWindowInsets(padding),
-        ) {
-            composable(Routes.LIBRARY) {
-                LibraryScreen(app.settings, app.library, onOpen = { t, id -> nav.navigate(Routes.details(t, id)) })
-            }
-            composable(Routes.SEARCH) {
-                SearchScreen(app.library, onOpen = { t, id -> nav.navigate(Routes.details(t, id)) })
-            }
-            composable(Routes.SETTINGS) { SettingsScreen(app) }
-            composable(
-                Routes.DETAILS,
-                arguments = listOf(
-                    navArgument("type") { type = NavType.StringType },
-                    navArgument("id") { type = NavType.LongType },
-                ),
-            ) { e ->
-                val type = MediaType.valueOf(e.arguments?.getString("type") ?: MediaType.Anime.name)
-                val id = e.arguments?.getLong("id") ?: 0L
-                DetailsScreen(app.library, type, id, onBack = { nav.popBackStack() })
             }
         }
     }

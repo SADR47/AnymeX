@@ -1,6 +1,7 @@
 package com.anymex.app.data.local
 
 import android.content.Context
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -11,7 +12,13 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.Update
+import androidx.room.Upsert
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
+
+/** Local marker for "removed, waiting to be deleted on MAL". Never sent to MAL as a status. */
+const val STATUS_REMOVED = "removed"
 
 /** One row of the user's MAL list. [type] is MediaType.name. */
 @Entity(tableName = "entries", primaryKeys = ["type", "malId"])
@@ -20,21 +27,50 @@ data class EntryEntity(
     val malId: Long,
     val title: String,
     val cover: String?,
-    /** Raw MAL status, e.g. watching, reading, plan_to_watch, completed, on_hold, dropped. */
+    /** Raw MAL status (watching, reading, plan_to_watch, completed, on_hold, dropped) or [STATUS_REMOVED]. */
     val status: String,
     val score: Int,
     val progress: Int,
-    /** Episode/chapter count; 0 when unknown (still airing/publishing). */
+    /** Episode/chapter count; 0 when unknown. */
     val total: Int,
     val updatedAt: String?,
-    /** Edited locally, not yet pushed to MAL (used from phase 3). Sync never overwrites these. */
+    /** Edited locally, not yet pushed to MAL. Sync never overwrites these. */
     val pendingSync: Boolean = false,
+    /** e.g. "TV · 2017 fall" */
+    @ColumnInfo(defaultValue = "") val meta: String = "",
+    /** Still airing / publishing. */
+    @ColumnInfo(defaultValue = "0") val airing: Boolean = false,
 )
 
 @Dao
 interface EntryDao {
     @Query("SELECT * FROM entries WHERE type = :type AND status IN (:statuses) ORDER BY title COLLATE NOCASE")
     fun observe(type: String, statuses: List<String>): Flow<List<EntryEntity>>
+
+    @Query("SELECT * FROM entries WHERE type = :type AND malId = :id AND status != 'removed'")
+    fun observeOne(type: String, id: Long): Flow<EntryEntity?>
+
+    @Query("SELECT malId FROM entries WHERE type = :type AND status != 'removed'")
+    fun observeIds(type: String): Flow<List<Long>>
+
+    @Query("SELECT * FROM entries WHERE type = :type AND malId = :id")
+    suspend fun get(type: String, id: Long): EntryEntity?
+
+    @Update
+    suspend fun update(e: EntryEntity)
+
+    @Upsert
+    suspend fun upsert(e: EntryEntity)
+
+    @Query("SELECT * FROM entries WHERE pendingSync = 1")
+    suspend fun pending(): List<EntryEntity>
+
+    /** Clear the pending flag only if the row still holds what was pushed (no newer edit). */
+    @Query("UPDATE entries SET pendingSync = 0 WHERE type = :type AND malId = :id AND progress = :progress AND status = :status AND score = :score")
+    suspend fun markSynced(type: String, id: Long, progress: Int, status: String, score: Int)
+
+    @Query("DELETE FROM entries WHERE type = :type AND malId = :id AND status = 'removed'")
+    suspend fun deleteRemoved(type: String, id: Long)
 
     @Query("SELECT malId FROM entries WHERE type = :type AND pendingSync = 1")
     suspend fun pendingIds(type: String): List<Long>
@@ -44,47 +80,6 @@ interface EntryDao {
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAll(items: List<EntryEntity>)
-
-    @Query("SELECT * FROM entries WHERE type = :type AND malId = :id")
-    suspend fun get(type: String, id: Long): EntryEntity?
-
-    @Update
-    suspend fun update(e: EntryEntity)
-
-    @Query("SELECT * FROM entries WHERE pendingSync = 1")
-    suspend fun pending(): List<EntryEntity>
-
-    /** Clear the pending flag only if the row still holds what was pushed (no newer tap). */
-    @Query("UPDATE entries SET pendingSync = 0 WHERE type = :type AND malId = :id AND progress = :progress AND status = :status AND score = :score")
-    suspend fun markSynced(type: String, id: Long, progress: Int, status: String, score: Int)
-
-    /**
-     * +1 episode/chapter, saved locally and flagged for push. A planned entry becomes
-     * watching/reading; reaching the last episode/chapter marks it completed.
-     */
-    @Transaction
-    suspend fun increment(type: String, id: Long): Boolean {
-        val e = get(type, id) ?: return false
-        if (e.total > 0 && e.progress >= e.total) return false
-        val p = e.progress + 1
-        val active = if (type == "Anime") "watching" else "reading"
-        val status = when {
-            e.total > 0 && p >= e.total -> "completed"
-            e.status.startsWith("plan_to") -> active
-            else -> e.status
-        }
-        update(e.copy(progress = p, status = status, pendingSync = true))
-        return true
-    }
-
-    @Query("SELECT * FROM entries WHERE type = :type AND malId = :id")
-    fun observeOne(type: String, id: Long): Flow<EntryEntity?>
-
-    @Query("SELECT malId FROM entries WHERE type = :type")
-    fun observeIds(type: String): Flow<List<Long>>
-
-    @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insert(e: EntryEntity)
 
     @Query("DELETE FROM entries")
     suspend fun clear()
@@ -98,12 +93,21 @@ interface EntryDao {
     }
 }
 
-@Database(entities = [EntryEntity::class], version = 1, exportSchema = false)
+private val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE entries ADD COLUMN meta TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE entries ADD COLUMN airing INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+@Database(entities = [EntryEntity::class], version = 2, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun entries(): EntryDao
 
     companion object {
         fun create(context: Context): AppDatabase =
-            Room.databaseBuilder(context, AppDatabase::class.java, "anymex.db").build()
+            Room.databaseBuilder(context, AppDatabase::class.java, "anymex.db")
+                .addMigrations(MIGRATION_1_2)
+                .build()
     }
 }

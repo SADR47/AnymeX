@@ -7,53 +7,82 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import com.anymex.app.data.ThemeMode
 
-private val Accent = Color(0xFF5B5BD6)
-private val AccentLight = Color(0xFFB8B8FF)
+private val Accent = Color(0xFF4F4CC4)
+private val AccentLight = Color(0xFF8F8FFF)
 
 private val LightColors = lightColorScheme(
     primary = Accent,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFE2E0FF),
-    onPrimaryContainer = Color(0xFF14105E),
+    primaryContainer = Accent,
+    onPrimaryContainer = Color.White,
     secondaryContainer = Color(0xFFE6E4F2),
     onSecondaryContainer = Color(0xFF1C1B26),
-    background = Color(0xFFFBFAFF),
-    onBackground = Color(0xFF1B1B21),
-    surface = Color(0xFFFBFAFF),
-    onSurface = Color(0xFF1B1B21),
-    surfaceVariant = Color(0xFFE4E1EC),
-    onSurfaceVariant = Color(0xFF47464F),
-    surfaceContainer = Color(0xFFF0EEF6),
-    outline = Color(0xFF777680),
+    background = Color.White,
+    onBackground = Color(0xFF16161A),
+    surface = Color.White,
+    onSurface = Color(0xFF16161A),
+    surfaceVariant = Color(0xFFE4E2EC),
+    onSurfaceVariant = Color(0xFF6A6878),
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color(0xFFF7F6FB),
+    surfaceContainer = Color(0xFFF2F1F7),
+    surfaceContainerHigh = Color(0xFFECEBF2),
+    surfaceContainerHighest = Color(0xFFE6E5EE),
+    outline = Color(0xFF9A98A6),
+    outlineVariant = Color(0xFFE6E4EE),
+    inverseSurface = Color(0xFF2A2A32),
+    inverseOnSurface = Color.White,
+    inversePrimary = Color(0xFFB8B8FF),
+    error = Color(0xFFC62828),
 )
 
-private val DarkColors = darkColorScheme(
+/** Pure black everywhere; slightly lifted greys only for header bands, sheets and dialogs. */
+private val AmoledColors = darkColorScheme(
     primary = AccentLight,
-    onPrimary = Color(0xFF221C8A),
-    primaryContainer = Color(0xFF3A36A8),
-    onPrimaryContainer = Color(0xFFE2E0FF),
-    secondaryContainer = Color(0xFF34333F),
-    onSecondaryContainer = Color(0xFFE6E4F2),
-    background = Color(0xFF121318),
-    onBackground = Color(0xFFE4E1E9),
-    surface = Color(0xFF121318),
-    onSurface = Color(0xFFE4E1E9),
-    surfaceVariant = Color(0xFF47464F),
-    onSurfaceVariant = Color(0xFFC8C5D0),
-    surfaceContainer = Color(0xFF1E1F25),
-    outline = Color(0xFF918F9A),
+    onPrimary = Color(0xFF16135A),
+    primaryContainer = Accent,
+    onPrimaryContainer = Color.White,
+    secondaryContainer = Color(0xFF26262C),
+    onSecondaryContainer = Color(0xFFE8E6EE),
+    background = Color.Black,
+    onBackground = Color(0xFFE8E6EE),
+    surface = Color.Black,
+    onSurface = Color(0xFFE8E6EE),
+    surfaceVariant = Color(0xFF26262C),
+    onSurfaceVariant = Color(0xFF8A8A92),
+    surfaceContainerLowest = Color.Black,
+    surfaceContainerLow = Color(0xFF08080A),
+    surfaceContainer = Color(0xFF0D0D10),
+    surfaceContainerHigh = Color(0xFF16161A),
+    surfaceContainerHighest = Color(0xFF1E1E24),
+    surfaceBright = Color(0xFF1E1E24),
+    surfaceDim = Color.Black,
+    outline = Color(0xFF55555E),
+    outlineVariant = Color(0xFF1C1C20),
+    inverseSurface = Color(0xFF1C1C22),
+    inverseOnSurface = Color(0xFFE8E6EE),
+    inversePrimary = AccentLight,
+    error = Color(0xFFEF6B6B),
+    scrim = Color.Black,
 )
 
-private val AmoledColors = DarkColors.copy(
-    background = Color.Black,
-    surface = Color.Black,
-    surfaceContainer = Color(0xFF0E0E10),
-    surfaceContainerLow = Color(0xFF080809),
-    surfaceContainerHigh = Color(0xFF141416),
-    surfaceContainerLowest = Color.Black,
-)
+/** One type scale for the whole app. */
+private val AppTypography = Typography().run {
+    copy(
+        titleLarge = TextStyle(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Medium),
+        titleMedium = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium),
+        bodyLarge = TextStyle(fontSize = 15.sp, lineHeight = 22.sp),
+        bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
+        bodySmall = TextStyle(fontSize = 13.sp, lineHeight = 18.sp),
+        labelLarge = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
+        labelMedium = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
+    )
+}
 
 @Composable
 fun AnymeXTheme(mode: ThemeMode, content: @Composable () -> Unit) {
@@ -62,7 +91,7 @@ fun AnymeXTheme(mode: ThemeMode, content: @Composable () -> Unit) {
         ThemeMode.Amoled -> AmoledColors
         ThemeMode.System -> if (isSystemInDarkTheme()) AmoledColors else LightColors
     }
-    MaterialTheme(colorScheme = colors, typography = Typography(), content = content)
+    MaterialTheme(colorScheme = colors, typography = AppTypography, content = content)
 }
 
 fun ThemeMode.isDark(systemDark: Boolean): Boolean = when (this) {

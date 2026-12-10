@@ -1,6 +1,14 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
+    <!-- progress ring, three quarters filled -->
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="5" android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M54,31 A23,23 0 1,1 31,54" />
+    <path android:strokeColor="#66FFFFFF" android:strokeWidth="5" android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M31,54 A23,23 0 0,1 54,31" />
+    <!-- play mark -->
     <path android:fillColor="#FFFFFFFF"
-        android:pathData="M44,36 L44,72 Q44,76 47.5,74 L73,57.5 Q76,54 73,50.5 L47.5,34 Q44,32 44,36 Z" />
+        android:pathData="M49,44.5 Q49,42 51.2,43.2 L63.5,51.6 Q65.5,54 63.5,56.4 L51.2,64.8 Q49,66 49,63.5 Z" />
 </vector>

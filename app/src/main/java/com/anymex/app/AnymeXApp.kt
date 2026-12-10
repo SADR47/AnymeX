@@ -2,6 +2,7 @@ package com.anymex.app
 
 import android.app.Application
 import com.anymex.app.data.LibraryRepository
+import com.anymex.app.data.NetworkMonitor
 import com.anymex.app.data.PushWorker
 import com.anymex.app.data.SettingsRepository
 import com.anymex.app.data.auth.AuthStore
@@ -31,6 +32,7 @@ class AnymeXApp : Application() {
     val auth by lazy { MalAuth(authStore, http, json) }
     private val api by lazy { MalApi(http, auth, json) }
     private val db by lazy { AppDatabase.create(this) }
+    val network by lazy { NetworkMonitor(this) }
     val library by lazy { LibraryRepository(db, api, authStore, scope) { PushWorker.enqueue(this) } }
 
     suspend fun logout() {
