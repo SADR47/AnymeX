@@ -1,8 +1,39 @@
 package com.anymex.app
 
 import android.app.Application
+import com.anymex.app.data.LibraryRepository
 import com.anymex.app.data.SettingsRepository
+import com.anymex.app.data.auth.AuthStore
+import com.anymex.app.data.auth.MalAuth
+import com.anymex.app.data.local.AppDatabase
+import com.anymex.app.data.remote.MalApi
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 
 class AnymeXApp : Application() {
-    val settings: SettingsRepository by lazy { SettingsRepository(this) }
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
+    private val http by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .build()
+    }
+
+    val settings by lazy { SettingsRepository(this) }
+    val authStore by lazy { AuthStore(this) }
+    val auth by lazy { MalAuth(authStore, http, json) }
+    private val api by lazy { MalApi(http, auth, json) }
+    private val db by lazy { AppDatabase.create(this) }
+    val library by lazy { LibraryRepository(db, api, authStore, scope) }
+
+    suspend fun logout() {
+        authStore.clear()
+        library.clearLocal()
+    }
 }

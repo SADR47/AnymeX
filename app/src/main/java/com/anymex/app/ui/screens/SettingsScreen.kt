@@ -18,14 +18,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.anymex.app.AnymeXApp
 import com.anymex.app.BuildConfig
+import androidx.compose.material3.TextButton
 import com.anymex.app.data.MediaType
-import com.anymex.app.data.SettingsRepository
 import com.anymex.app.data.ThemeMode
 import kotlinx.coroutines.launch
 
 @Composable
-fun SettingsScreen(settings: SettingsRepository) {
+fun SettingsScreen(app: AnymeXApp) {
+    val settings = app.settings
+    val username by app.authStore.username.collectAsStateWithLifecycle(null)
     val scope = rememberCoroutineScope()
     val theme by settings.theme.collectAsStateWithLifecycle(ThemeMode.System)
     val tab by settings.defaultTab.collectAsStateWithLifecycle(MediaType.Anime)
@@ -39,6 +42,13 @@ fun SettingsScreen(settings: SettingsRepository) {
         Choice(MediaType.entries, tab, { it.name }) {
             scope.launch { settings.setDefaultTab(it) }
         }
+        Section("MyAnimeList account")
+        ListItem(
+            headlineContent = { Text(username ?: "Logged in") },
+            trailingContent = {
+                TextButton(onClick = { app.scope.launch { app.logout() } }) { Text("Log out") }
+            },
+        )
         ListItem(
             headlineContent = { Text("Version") },
             supportingContent = { Text(BuildConfig.VERSION_NAME) },

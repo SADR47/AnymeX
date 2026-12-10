@@ -24,7 +24,12 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.anymex.app.data.MediaType
-import com.anymex.app.data.SettingsRepository
+import com.anymex.app.AnymeXApp
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.anymex.app.ui.screens.LoginScreen
 import com.anymex.app.ui.screens.DetailsScreen
 import com.anymex.app.ui.screens.LibraryScreen
 import com.anymex.app.ui.screens.SearchScreen
@@ -47,7 +52,18 @@ private val topLevel = listOf(
 )
 
 @Composable
-fun AnymeXNavHost(settings: SettingsRepository, nav: NavHostController = rememberNavController()) {
+fun AnymeXRoot(app: AnymeXApp) {
+    val loggedIn by app.authStore.loggedIn.collectAsStateWithLifecycle(initialValue = null)
+    LaunchedEffect(loggedIn) { if (loggedIn == true) app.library.sync() }
+    when (loggedIn) {
+        null -> Box(Modifier.fillMaxSize())
+        false -> LoginScreen(app.auth)
+        true -> AnymeXNavHost(app)
+    }
+}
+
+@Composable
+fun AnymeXNavHost(app: AnymeXApp, nav: NavHostController = rememberNavController()) {
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     val showBar = topLevel.any { it.route == route }
@@ -78,12 +94,12 @@ fun AnymeXNavHost(settings: SettingsRepository, nav: NavHostController = remembe
             modifier = Modifier.padding(padding).consumeWindowInsets(padding),
         ) {
             composable(Routes.LIBRARY) {
-                LibraryScreen(settings, onOpen = { t, id -> nav.navigate(Routes.details(t, id)) })
+                LibraryScreen(app.settings, app.library, onOpen = { t, id -> nav.navigate(Routes.details(t, id)) })
             }
             composable(Routes.SEARCH) {
                 SearchScreen(onOpen = { t, id -> nav.navigate(Routes.details(t, id)) })
             }
-            composable(Routes.SETTINGS) { SettingsScreen(settings) }
+            composable(Routes.SETTINGS) { SettingsScreen(app) }
             composable(
                 Routes.DETAILS,
                 arguments = listOf(

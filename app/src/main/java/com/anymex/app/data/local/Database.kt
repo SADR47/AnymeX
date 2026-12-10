@@ -1,0 +1,67 @@
+package com.anymex.app.data.local
+
+import android.content.Context
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Entity
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.Transaction
+import kotlinx.coroutines.flow.Flow
+
+/** One row of the user's MAL list. [type] is MediaType.name. */
+@Entity(tableName = "entries", primaryKeys = ["type", "malId"])
+data class EntryEntity(
+    val type: String,
+    val malId: Long,
+    val title: String,
+    val cover: String?,
+    /** Raw MAL status, e.g. watching, reading, plan_to_watch, completed, on_hold, dropped. */
+    val status: String,
+    val score: Int,
+    val progress: Int,
+    /** Episode/chapter count; 0 when unknown (still airing/publishing). */
+    val total: Int,
+    val updatedAt: String?,
+    /** Edited locally, not yet pushed to MAL (used from phase 3). Sync never overwrites these. */
+    val pendingSync: Boolean = false,
+)
+
+@Dao
+interface EntryDao {
+    @Query("SELECT * FROM entries WHERE type = :type AND status IN (:statuses) ORDER BY title COLLATE NOCASE")
+    fun observe(type: String, statuses: List<String>): Flow<List<EntryEntity>>
+
+    @Query("SELECT malId FROM entries WHERE type = :type AND pendingSync = 1")
+    suspend fun pendingIds(type: String): List<Long>
+
+    @Query("DELETE FROM entries WHERE type = :type AND pendingSync = 0")
+    suspend fun deleteSynced(type: String)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAll(items: List<EntryEntity>)
+
+    @Query("DELETE FROM entries")
+    suspend fun clear()
+
+    /** Replace the cached list with MAL's, keeping rows that have unsynced local edits. */
+    @Transaction
+    suspend fun replaceFromRemote(type: String, items: List<EntryEntity>) {
+        val pending = pendingIds(type).toSet()
+        deleteSynced(type)
+        insertAll(items.filter { it.malId !in pending })
+    }
+}
+
+@Database(entities = [EntryEntity::class], version = 1, exportSchema = false)
+abstract class AppDatabase : RoomDatabase() {
+    abstract fun entries(): EntryDao
+
+    companion object {
+        fun create(context: Context): AppDatabase =
+            Room.databaseBuilder(context, AppDatabase::class.java, "anymex.db").build()
+    }
+}
