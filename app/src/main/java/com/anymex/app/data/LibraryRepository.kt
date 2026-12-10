@@ -151,7 +151,7 @@ class LibraryRepository(
                             type = type.name, malId = node.id, title = node.title, cover = node.cover,
                             status = ListFilter.Planned.malStatus(type), score = 0, progress = 0,
                             total = node.total(type), updatedAt = now(), pendingSync = true,
-                            meta = node.meta(), airing = node.airing,
+                            meta = node.meta(), airing = node.airing, broadcast = node.broadcastKey,
                         ),
                     )
                 }
@@ -216,5 +216,6 @@ class LibraryRepository(
         updatedAt = listStatus.updatedAt,
         meta = node.meta(),
         airing = node.airing,
+        broadcast = node.broadcastKey,
     )
 }

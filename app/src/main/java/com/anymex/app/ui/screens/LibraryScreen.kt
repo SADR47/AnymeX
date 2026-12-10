@@ -35,9 +35,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ScrollableTabRow
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -92,7 +91,7 @@ fun LibraryScreen(
 
     val pager = rememberPagerState { ListFilter.entries.size }
     val scope = rememberCoroutineScope()
-    val snackbar = remember { SnackbarHostState() }
+    val haptic = LocalHapticFeedback.current
     val online by app.network.online.collectAsStateWithLifecycle(true)
     val syncing by library.syncing.collectAsStateWithLifecycle()
     val hasSynced by library.hasSynced.collectAsStateWithLifecycle()
@@ -162,15 +161,8 @@ fun LibraryScreen(
                                         onOpen = { onOpen(shownType, e.malId) },
                                         onEdit = { onEdit(shownType, e.malId) },
                                         onPlus = {
-                                            scope.launch {
-                                                val prev = library.increment(shownType, e.malId) ?: return@launch
-                                                snackbar.currentSnackbarData?.dismiss()
-                                                val r = snackbar.showSnackbar(
-                                                    "${e.title} · ${shownType.unit()} ${prev.progress + 1}",
-                                                    actionLabel = "Undo",
-                                                )
-                                                if (r == SnackbarResult.ActionPerformed) library.restore(prev)
-                                            }
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            scope.launch { library.increment(shownType, e.malId) }
                                         },
                                         modifier = Modifier.animateItem(),
                                     )
@@ -181,7 +173,6 @@ fun LibraryScreen(
                 }
             }
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(12.dp))
     }
 }
 

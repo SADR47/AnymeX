@@ -19,8 +19,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -47,12 +49,16 @@ import com.anymex.app.AnymeXApp
 import com.anymex.app.data.MediaType
 import com.anymex.app.ui.screens.DetailsScreen
 import com.anymex.app.ui.screens.EditorScreen
+import com.anymex.app.ui.screens.FriendsScreen
+import com.anymex.app.ui.screens.HomeScreen
 import com.anymex.app.ui.screens.LibraryScreen
 import com.anymex.app.ui.screens.LoginScreen
 import com.anymex.app.ui.screens.SearchScreen
 import com.anymex.app.ui.screens.SettingsScreen
 
 object Routes {
+    const val HOME = "home"
+    const val FRIENDS = "friends"
     const val LIBRARY = "library"
     const val SEARCH = "search"
     const val SETTINGS = "settings"
@@ -65,9 +71,11 @@ object Routes {
 private data class TopLevel(val route: String, val label: String, val icon: ImageVector)
 
 private val topLevel = listOf(
-    TopLevel(Routes.LIBRARY, "My list", Icons.AutoMirrored.Filled.List),
-    TopLevel(Routes.SEARCH, "Search", Icons.Filled.Search),
-    TopLevel(Routes.SETTINGS, "Settings", Icons.Filled.Settings),
+    TopLevel(Routes.HOME, "Home", Icons.Filled.Home),
+    TopLevel(Routes.LIBRARY, "Library", Icons.AutoMirrored.Filled.List),
+    TopLevel(Routes.FRIENDS, "Friends", Icons.Filled.People),
+    TopLevel(Routes.SEARCH, "Discover", Icons.Filled.Explore),
+    TopLevel(Routes.SETTINGS, "You", Icons.Filled.AccountCircle),
 )
 
 @Composable
@@ -90,7 +98,7 @@ private fun AnimatedVisibilityScope.Scoped(content: @Composable () -> Unit) {
 }
 
 private val slide = tween<IntOffset>(300, easing = Motion.easing)
-private val tabRoutes = setOf(Routes.LIBRARY, Routes.SEARCH, Routes.SETTINGS)
+private val tabRoutes = setOf(Routes.HOME, Routes.LIBRARY, Routes.FRIENDS, Routes.SEARCH, Routes.SETTINGS)
 private fun bothTabs(a: String?, b: String?) = a in tabRoutes && b in tabRoutes
 
 private val typeArgs = listOf(
@@ -116,7 +124,7 @@ fun AnymeXNavHost(app: AnymeXApp, nav: NavHostController = rememberNavController
             CompositionLocalProvider(LocalSharedScope provides this) {
                 NavHost(
                     navController = nav,
-                    startDestination = Routes.LIBRARY,
+                    startDestination = Routes.HOME,
                     // Tabs switch instantly. Pages slide in from the right over the old one (no fades, no black flash).
                     enterTransition = {
                         if (bothTabs(initialState.destination.route, targetState.destination.route)) EnterTransition.None
@@ -143,6 +151,12 @@ fun AnymeXNavHost(app: AnymeXApp, nav: NavHostController = rememberNavController
                         else slideOutHorizontally(slide) { it }
                     },
                 ) {
+                    composable(Routes.HOME) {
+                        Scoped { HomeScreen(app, onOpen = { t, id -> nav.navigate(Routes.details(t, id)) }) }
+                    }
+                    composable(Routes.FRIENDS) {
+                        Scoped { FriendsScreen(app, onOpen = { t, id -> nav.navigate(Routes.details(t, id)) }) }
+                    }
                     composable(Routes.LIBRARY) {
                         Scoped {
                             LibraryScreen(

@@ -40,6 +40,8 @@ data class EntryEntity(
     @ColumnInfo(defaultValue = "") val meta: String = "",
     /** Still airing / publishing. */
     @ColumnInfo(defaultValue = "0") val airing: Boolean = false,
+    /** MAL broadcast slot in JST, "saturday 23:30"; "" when unknown. */
+    @ColumnInfo(defaultValue = "") val broadcast: String = "",
 )
 
 @Dao
@@ -100,14 +102,20 @@ private val MIGRATION_1_2 = object : Migration(1, 2) {
     }
 }
 
-@Database(entities = [EntryEntity::class], version = 2, exportSchema = false)
+private val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE entries ADD COLUMN broadcast TEXT NOT NULL DEFAULT ''")
+    }
+}
+
+@Database(entities = [EntryEntity::class], version = 3, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun entries(): EntryDao
 
     companion object {
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "anymex.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
     }
 }

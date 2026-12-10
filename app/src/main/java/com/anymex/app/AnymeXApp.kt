@@ -35,6 +35,9 @@ class AnymeXApp : Application() {
     val network by lazy { NetworkMonitor(this) }
     val library by lazy { LibraryRepository(db, api, authStore, scope) { PushWorker.enqueue(this) } }
 
+    /** Friends data. Sample until the Supabase backend exists. */
+    val social: com.anymex.app.data.social.SocialSource by lazy { com.anymex.app.data.social.SampleSocialSource() }
+
     /** Which side (anime or manga) the user is on; shared by My list and Search. */
     val currentType = kotlinx.coroutines.flow.MutableStateFlow<com.anymex.app.data.MediaType?>(null)
 

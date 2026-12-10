@@ -42,6 +42,13 @@ data class Person(
     @SerialName("last_name") val lastName: String? = null,
 )
 
+/** Weekly slot in Japan time (JST), e.g. "saturday" / "23:30". */
+@Serializable
+data class Broadcast(
+    @SerialName("day_of_the_week") val day: String? = null,
+    @SerialName("start_time") val time: String? = null,
+)
+
 @Serializable
 data class Season(val year: Int? = null, val season: String? = null)
 
@@ -63,7 +70,14 @@ data class Node(
     val genres: List<Named> = emptyList(),
     val studios: List<Named> = emptyList(),
     val authors: List<AuthorRef> = emptyList(),
+    val broadcast: Broadcast? = null,
 ) {
+    /** "saturday 23:30" (JST), or "" when unknown. */
+    val broadcastKey: String
+        get() = broadcast?.let { b ->
+            if (b.day.isNullOrBlank() || b.time.isNullOrBlank()) "" else "${b.day} ${b.time}"
+        } ?: ""
+
     /** Studio for anime, author(s) for manga. */
     fun creators(): String? = (studios.map { it.name }.ifEmpty {
         authors.map { listOfNotNull(it.node.firstName, it.node.lastName).filter { s -> s.isNotBlank() }.joinToString(" ") }
@@ -215,7 +229,7 @@ class MalApi(
 
     private val MediaType.path get() = if (this == MediaType.Anime) "anime" else "manga"
     private val MediaType.nodeFields
-        get() = if (this == MediaType.Anime) "num_episodes,media_type,start_season,status"
+        get() = if (this == MediaType.Anime) "num_episodes,media_type,start_season,status,broadcast"
         else "num_chapters,media_type,start_date,status"
 
     private suspend fun get(url: String): String = execute { it.url(url) }
