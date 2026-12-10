@@ -73,6 +73,30 @@ import com.anymex.app.ui.sharedCover
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.IOException
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.*
+import com.anymex.app.ui.Avatar
+import com.anymex.app.ui.PillButton
+import com.anymex.app.ui.Poster
+import com.anymex.app.ui.PosterRow
+import com.anymex.app.ui.ProfileBlock
+import com.anymex.app.ui.ScreenHeader
+import com.anymex.app.ui.SearchField
+import com.anymex.app.ui.SectionHeader
+import com.anymex.app.ui.card
 
 private sealed interface SearchState {
     data object Idle : SearchState
@@ -86,7 +110,6 @@ private sealed interface SearchState {
 fun SearchScreen(app: AnymeXApp, onOpen: (MediaType, Long) -> Unit) {
     val library = app.library
     val scope = rememberCoroutineScope()
-    val focus = LocalFocusManager.current
     val typeOrNull by app.currentType.collectAsStateWithLifecycle()
     val type = typeOrNull ?: MediaType.Anime
     var query by rememberSaveable { mutableStateOf("") }
@@ -120,34 +143,8 @@ fun SearchScreen(app: AnymeXApp, onOpen: (MediaType, Long) -> Unit) {
     val add: (Node) -> Unit = { library.add(type, it) }
 
     Column(Modifier.fillMaxSize()) {
-        HeaderBand {
-            Text(
-                "Search $noun",
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(horizontal = Dimens.screen).height(Dimens.header).padding(top = 14.dp),
-            )
-            TextField(
-                value = query,
-                onValueChange = { query = it },
-                modifier = Modifier.fillMaxWidth().padding(start = Dimens.screen, end = Dimens.screen, bottom = 12.dp),
-                singleLine = true,
-                shape = RoundedCornerShape(50),
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (query.isNotEmpty()) IconButton(onClick = { query = "" }) {
-                        Icon(Icons.Filled.Close, contentDescription = "Clear")
-                    }
-                },
-                placeholder = { Text("Titles, in English or Japanese") },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                ),
-            )
+        ScreenHeader("Discover") {
+            SearchField(query, { query = it }, "Search $noun, in English or Japanese")
         }
         AnimatedVisibility(state is SearchState.Loading, enter = fadeIn(), exit = fadeOut()) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -196,106 +193,84 @@ private fun Discover(
     onOpen: (MediaType, Long) -> Unit,
     onSwitch: () -> Unit,
 ) {
-    val noun = if (type == MediaType.Anime) "anime" else "manga"
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item {
-            Text(
-                "Find your next $noun",
-                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold),
-                modifier = Modifier.padding(start = Dimens.screen, end = Dimens.screen, top = 28.dp, bottom = 4.dp),
-            )
-        }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Dimens.section)) {
         if (recent.isNotEmpty()) {
             item {
-                Row(
-                    Modifier.fillMaxWidth().padding(start = Dimens.screen, end = 4.dp, top = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Recent", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                    TextButton(onClick = onClearRecent) { Text("Clear") }
-                }
-                FlowRow(
-                    Modifier.padding(horizontal = Dimens.screen),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    recent.forEach { q ->
-                        Row(
-                            Modifier.clip(RoundedCornerShape(50))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                .clickable { onRecent(q) }
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                Icons.Filled.History, contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp),
-                            )
-                            Text("  $q", style = MaterialTheme.typography.labelLarge)
+                Column {
+                    SectionHeader("Recent", action = "Clear", onAction = onClearRecent)
+                    FlowRow(
+                        Modifier.padding(horizontal = Dimens.screen),
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.gapS),
+                        verticalArrangement = Arrangement.spacedBy(Dimens.gapS),
+                    ) {
+                        recent.forEach { q ->
+                            Row(
+                                Modifier.clip(RoundedCornerShape(50))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                    .clickable { onRecent(q) }
+                                    .padding(horizontal = Dimens.gapM, vertical = Dimens.gapS),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    Icons.Filled.History, contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp),
+                                )
+                                Text("  $q", style = MaterialTheme.typography.labelLarge)
+                            }
                         }
                     }
                 }
             }
         }
         item {
-            Text(
-                if (type == MediaType.Anime) "Top airing now" else "Most popular manga",
-                style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.padding(start = Dimens.screen, end = Dimens.screen, top = 28.dp, bottom = 12.dp),
-            )
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = Dimens.screen),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                val list = discover
-                if (list == null) {
-                    items(5) {
-                        Box(
-                            Modifier.width(120.dp).aspectRatio(0.7f).clip(RoundedCornerShape(10.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                        )
+            Column {
+                SectionHeader(if (type == MediaType.Anime) "Top airing now" else "Most popular manga")
+                PosterRow {
+                    val list = discover
+                    if (list == null) {
+                        items(5) {
+                            Box(
+                                Modifier.width(Dimens.posterLarge).aspectRatio(0.7f).clip(RoundedCornerShape(Dimens.coverRadius))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                            )
+                        }
+                    } else {
+                        items(list, key = { it.id }) { n -> DiscoverCard(n, type, n.id in inList, onAdd, onOpen) }
                     }
-                } else {
-                    items(list, key = { it.id }) { n -> DiscoverCard(n, type, n.id in inList, onAdd, onOpen) }
                 }
             }
         }
         item {
-            TextButton(
+            PillButton(
+                if (type == MediaType.Anime) "Looking for manga instead?" else "Looking for anime instead?",
                 onClick = onSwitch,
-                modifier = Modifier.padding(start = 4.dp, top = 28.dp),
-            ) { Text(if (type == MediaType.Anime) "Looking for manga instead?" else "Looking for anime instead?") }
+                modifier = Modifier.padding(start = Dimens.screen, top = Dimens.section),
+                filled = false,
+            )
         }
     }
 }
 
 @Composable
 private fun DiscoverCard(n: Node, type: MediaType, added: Boolean, onAdd: (Node) -> Unit, onOpen: (MediaType, Long) -> Unit) {
-    Column(Modifier.width(120.dp).clickable { onOpen(type, n.id) }) {
-        Box {
-            Cover(n.cover, Modifier.fillMaxWidth().aspectRatio(0.7f).sharedCover(type, n.id), shape = RoundedCornerShape(10.dp))
-            Box(Modifier.align(Alignment.BottomEnd).padding(6.dp)) {
-                Crossfade(added, animationSpec = Motion.spec(Motion.EXIT), label = "added") { a ->
-                    if (a) {
-                        Box(
-                            Modifier.size(36.dp).clip(RoundedCornerShape(50))
-                                .background(Color.White),
-                            contentAlignment = Alignment.Center,
-                        ) { Icon(Icons.Filled.Check, "In your list", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)) }
-                    } else {
-                        Box(
-                            Modifier.size(36.dp).clip(RoundedCornerShape(50))
-                                .background(MaterialTheme.colorScheme.primary).clickable { onAdd(n) },
-                            contentAlignment = Alignment.Center,
-                        ) { Icon(Icons.Filled.Add, "Add ${n.title} to Planned", tint = Color.White, modifier = Modifier.size(20.dp)) }
-                    }
+    Poster(n.cover, n.title, null, onClick = { onOpen(type, n.id) }, width = Dimens.posterLarge) {
+        Box(Modifier.align(Alignment.BottomEnd).padding(6.dp)) {
+            Crossfade(added, animationSpec = Motion.spec(Motion.EXIT), label = "added") { a ->
+                val c = MaterialTheme.colorScheme
+                Box(
+                    Modifier.size(32.dp).clip(CircleShape).background(if (a) c.surface else c.onSurface)
+                        .clickable(enabled = !a) { onAdd(n) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        if (a) Icons.Filled.Check else Icons.Filled.Add,
+                        contentDescription = if (a) "In your list" else "Add ${n.title} to Planned",
+                        tint = if (a) c.onSurface else c.surface,
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
             }
         }
-        Text(
-            n.title, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 6.dp),
-        )
     }
 }
 
@@ -304,7 +279,7 @@ private fun Message(title: String, body: String) {
     Column(
         Modifier.fillMaxWidth().padding(top = 96.dp, start = 32.dp, end = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(Dimens.gapS),
     ) {
         Text(title, style = MaterialTheme.typography.titleMedium)
         Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -319,29 +294,30 @@ private fun ResultList(
     onAdd: (Node) -> Unit,
     onOpen: (MediaType, Long) -> Unit,
 ) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Dimens.gapS)) {
         items(items, key = { it.id }) { n ->
             val total = n.total(type)
-            Row(
-                Modifier.fillMaxWidth().height(112.dp).clickable { onOpen(type, n.id) }
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Cover(n.cover, Modifier.width(70.dp).fillMaxHeight().sharedCover(type, n.id))
-                Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+            Row(Modifier.fillMaxWidth().height(Dimens.rowHeight).clickable { onOpen(type, n.id) }) {
+                Cover(
+                    n.cover,
+                    Modifier.padding(start = Dimens.screen, top = 8.dp, bottom = 8.dp).width(Dimens.coverWidth - 8.dp).fillMaxHeight(),
+                )
+                Column(Modifier.weight(1f).fillMaxHeight().padding(start = Dimens.gapM, top = 10.dp, bottom = 10.dp)) {
                     Text(n.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     val facts = listOfNotNull(n.meta().takeIf { it.isNotBlank() }, if (total > 0) "$total ${type.unit()}" else null)
                     Text(
                         facts.joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp),
+                        modifier = Modifier.padding(top = 2.dp),
                     )
                 }
-                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxHeight().padding(horizontal = Dimens.gapM), contentAlignment = Alignment.Center) {
                     Crossfade(n.id in inList, animationSpec = Motion.spec(Motion.EXIT), label = "added") { added ->
                         if (added) {
-                            Icon(Icons.Filled.Check, contentDescription = "In your list", tint = MaterialTheme.colorScheme.primary)
+                            Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Filled.Check, contentDescription = "In your list", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         } else {
                             RoundIconButton(Icons.Filled.Add, "Add ${n.title} to Planned", { onAdd(n) }, accent = true)
                         }

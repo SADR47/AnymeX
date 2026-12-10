@@ -54,8 +54,32 @@ import com.anymex.app.data.Progress
 import com.anymex.app.data.remote.Me
 import com.anymex.app.ui.Cover
 import com.anymex.app.ui.HeaderBand
-import com.anymex.app.ui.SectionLabel
 import java.util.Locale
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.*
+import com.anymex.app.ui.Avatar
+import com.anymex.app.ui.PillButton
+import com.anymex.app.ui.Poster
+import com.anymex.app.ui.PosterRow
+import com.anymex.app.ui.ProfileBlock
+import com.anymex.app.ui.ScreenHeader
+import com.anymex.app.ui.SearchField
+import com.anymex.app.ui.SectionHeader
+import com.anymex.app.ui.card
+import com.anymex.app.ui.Dimens
 
 @Composable
 fun YouScreen(app: AnymeXApp, onOpen: (MediaType, Long) -> Unit, onSettings: () -> Unit) {
@@ -70,48 +94,39 @@ fun YouScreen(app: AnymeXApp, onOpen: (MediaType, Long) -> Unit, onSettings: () 
     val stats = me?.stats
 
     Column(Modifier.fillMaxSize()) {
-        HeaderBand {
-            Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 18.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                Cover(me?.picture, Modifier.size(56.dp), CircleShape)
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(me?.name ?: "You", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                    me?.joinedAt?.take(4)?.let {
-                        Text("On MyAnimeList since $it", style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, contentDescription = "Settings") }
-            }
+        ScreenHeader(
+            "You",
+            actions = { IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, contentDescription = "Settings") } },
+        ) {
+            ProfileBlock(me?.name ?: "You", me?.picture, me?.joinedAt?.take(4)?.let { "On MyAnimeList since $it" })
         }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Dimens.section)) {
             item {
-                Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    Modifier.padding(start = Dimens.screen, end = Dimens.screen, top = Dimens.gapL),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.gapS),
+                ) {
                     StatTile(stats?.episodes?.toString() ?: "–", "episodes", Modifier.weight(1f))
                     StatTile(stats?.days?.let { String.format(Locale.US, "%.1f", it) } ?: "–", "days", Modifier.weight(1f))
                     StatTile(stats?.meanScore?.takeIf { it > 0 }?.let { String.format(Locale.US, "%.2f", it) } ?: "–", "mean score", Modifier.weight(1f))
                 }
             }
             item {
-                Column(Modifier.padding(horizontal = 20.dp)) {
-                    SectionLabel("This year")
+                Column {
+                    SectionHeader("This year")
                     Text(
                         "$finishedYear finished · $inProgress in progress",
                         style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(horizontal = Dimens.screen),
                     )
                 }
             }
             if (topRated.isNotEmpty()) {
-                item { Column(Modifier.padding(horizontal = 20.dp)) { SectionLabel("Your top rated") } }
+                item { SectionHeader("Your top rated") }
                 item {
-                    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    PosterRow {
                         items(topRated, key = { it.type + it.malId }) { e ->
-                            Column(Modifier.width(88.dp).clickable { onOpen(MediaType.valueOf(e.type), e.malId) }) {
-                                Cover(e.cover, Modifier.fillMaxWidth().height(124.dp))
-                                Spacer(Modifier.height(6.dp))
-                                Text(e.title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("★ ${e.score}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                            }
+                            Poster(e.cover, e.title, "★ ${e.score}", onClick = { onOpen(MediaType.valueOf(e.type), e.malId) })
                         }
                     }
                 }
@@ -123,12 +138,10 @@ fun YouScreen(app: AnymeXApp, onOpen: (MediaType, Long) -> Unit, onSettings: () 
 @Composable
 private fun StatTile(value: String, label: String, modifier: Modifier) {
     Column(
-        modifier.clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .padding(vertical = 14.dp),
+        modifier.card().padding(vertical = Dimens.gapM),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
         Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
-

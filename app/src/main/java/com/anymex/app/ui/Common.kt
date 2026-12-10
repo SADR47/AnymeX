@@ -78,10 +78,34 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.anymex.app.data.MediaType
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.*
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.sp
 
 /** One set of sizes for every screen. */
 object Dimens {
     val screen = 16.dp
+    val gapS = 8.dp
+    val gapM = 12.dp
+    val gapL = 16.dp
+    val section = 24.dp
+    val coverRadius = 8.dp
+    val cardRadius = 12.dp
+    val poster = 96.dp
+    val posterLarge = 112.dp
+    val avatarS = 36.dp
+    val avatarL = 48.dp
     val rowHeight = 100.dp
     val coverWidth = 74.dp
     val button = 40.dp
@@ -122,7 +146,7 @@ fun Modifier.sharedCover(type: MediaType, id: Long): Modifier {
 }
 
 @Composable
-fun Cover(url: String?, modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(8.dp)) {
+fun Cover(url: String?, modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(Dimens.coverRadius)) {
     AsyncImage(
         model = ImageRequest.Builder(LocalContext.current).data(url).crossfade(150).build(),
         contentDescription = null,
@@ -150,11 +174,10 @@ fun RoundIconButton(
     )
     val tint = when {
         !enabled -> MaterialTheme.colorScheme.outline
-        accent -> MaterialTheme.colorScheme.primary
+        accent -> MaterialTheme.colorScheme.onSurface
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-    val bg = if (accent && enabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-    else MaterialTheme.colorScheme.surfaceContainerHigh
+    val bg = MaterialTheme.colorScheme.surfaceContainerHigh
     Box(
         modifier
             .size(36.dp)
@@ -226,17 +249,6 @@ fun HeaderBand(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-fun SectionLabel(text: String, trailing: String? = null) {
-    Row(Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 12.dp)) {
-        Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f))
-        if (trailing != null) {
-            Text(trailing, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
-@Composable
 fun Divider() = HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
 /** Pulsing placeholder rows while the list loads. */
@@ -305,7 +317,7 @@ fun <T> HorizontalPicker(
         // Soft bubble behind the chosen value.
         Box(
             Modifier.align(Alignment.Center).size(itemWidth - 8.dp, 44.dp)
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f), RoundedCornerShape(50)),
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(50)),
         )
         LazyRow(
             state = state,
@@ -332,3 +344,202 @@ fun <T> HorizontalPicker(
         }
     }
 }
+
+/** The one header for every screen: optional back, title, actions; extra content (search, tabs, profile) below. */
+@Composable
+fun ScreenHeader(
+    title: String,
+    onBack: (() -> Unit)? = null,
+    backIcon: ImageVector = Icons.AutoMirrored.Filled.ArrowBack,
+    actions: @Composable RowScope.() -> Unit = {},
+    below: @Composable ColumnScope.() -> Unit = {},
+) {
+    HeaderBand {
+        Row(
+            Modifier.fillMaxWidth().height(Dimens.header)
+                .padding(start = if (onBack != null) 4.dp else Dimens.screen, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (onBack != null) IconButton(onClick = onBack) { Icon(backIcon, contentDescription = "Back") }
+            Text(
+                title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            actions()
+        }
+        below()
+    }
+}
+
+/** Section title used on every screen. [inset] adds the screen side padding. */
+@Composable
+fun SectionHeader(
+    text: String,
+    trailing: String? = null,
+    inset: Boolean = true,
+    action: String? = null,
+    onAction: () -> Unit = {},
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = if (inset) Dimens.screen else 0.dp)
+            .padding(top = Dimens.section, bottom = Dimens.gapS),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+        if (trailing != null) {
+            Text(trailing, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (action != null) {
+            Text(
+                action, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onAction)
+                    .padding(horizontal = Dimens.gapS, vertical = 4.dp),
+            )
+        }
+    }
+}
+
+/** Cover with a title and a grey line under it; every horizontal shelf uses this. */
+@Composable
+fun Poster(
+    cover: String?,
+    title: String,
+    line: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    width: Dp = Dimens.poster,
+    overlay: @Composable BoxScope.() -> Unit = {},
+) {
+    Column(modifier.width(width).clip(RoundedCornerShape(Dimens.coverRadius)).clickable(onClick = onClick)) {
+        Box {
+            Cover(cover, Modifier.fillMaxWidth().aspectRatio(0.7f))
+            overlay()
+        }
+        Text(
+            title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = Dimens.gapS),
+        )
+        if (line != null) {
+            Text(
+                line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** Horizontal shelf of posters with the screen side padding. */
+@Composable
+fun PosterRow(content: LazyListScope.() -> Unit) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = Dimens.screen),
+        horizontalArrangement = Arrangement.spacedBy(Dimens.gapM),
+        content = content,
+    )
+}
+
+/** Round picture, or the first letter on grey. */
+@Composable
+fun Avatar(name: String, url: String?, size: Dp, modifier: Modifier = Modifier) {
+    Box(
+        modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (url != null) {
+            Cover(url, Modifier.fillMaxSize(), CircleShape)
+        } else {
+            Text(
+                name.take(1).uppercase(), color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.SemiBold, fontSize = (size.value * 0.42f).sp,
+            )
+        }
+    }
+}
+
+/** Avatar, name and one grey line; under the header on You and a friend's page. */
+@Composable
+fun ProfileBlock(name: String, picture: String?, line: String?) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = Dimens.screen, end = Dimens.screen, bottom = Dimens.gapL),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Avatar(name, picture, Dimens.avatarL)
+        Column(Modifier.weight(1f).padding(start = Dimens.gapM)) {
+            Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (line != null) {
+                Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+/** The one search field: grey pill under a header. */
+@Composable
+fun SearchField(value: String, onValueChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier) {
+    val focus = LocalFocusManager.current
+    TextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier.fillMaxWidth().padding(start = Dimens.screen, end = Dimens.screen, bottom = Dimens.gapM),
+        singleLine = true,
+        shape = RoundedCornerShape(50),
+        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+        trailingIcon = {
+            if (value.isNotEmpty()) {
+                IconButton(onClick = { onValueChange("") }) { Icon(Icons.Filled.Close, contentDescription = "Clear") }
+            }
+        },
+        placeholder = { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+        ),
+    )
+}
+
+/** The one button: white pill (filled) or outlined pill. */
+@Composable
+fun PillButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    filled: Boolean = true,
+    enabled: Boolean = true,
+    icon: ImageVector? = null,
+) {
+    val shape = RoundedCornerShape(50)
+    val c = MaterialTheme.colorScheme
+    val bg = when {
+        !filled -> Color.Transparent
+        enabled -> c.onSurface
+        else -> c.surfaceVariant
+    }
+    val fg = when {
+        !enabled -> c.outline
+        filled -> c.surface
+        else -> c.onSurface
+    }
+    Row(
+        modifier.heightIn(min = Dimens.button).clip(shape).background(bg)
+            .then(if (filled) Modifier else Modifier.border(1.dp, c.outline, shape))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = Dimens.gapL),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(Dimens.gapS))
+        }
+        Text(text, style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1)
+    }
+}
+
+/** Grey rounded card background. */
+@Composable
+fun Modifier.card(): Modifier =
+    clip(RoundedCornerShape(Dimens.cardRadius)).background(MaterialTheme.colorScheme.surfaceContainerHigh)

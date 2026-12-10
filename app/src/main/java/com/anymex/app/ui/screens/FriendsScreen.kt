@@ -72,34 +72,40 @@ import com.anymex.app.data.social.ShelfItem
 import com.anymex.app.data.social.isMalUsername
 import com.anymex.app.ui.Cover
 import com.anymex.app.ui.HeaderBand
-import com.anymex.app.ui.SectionLabel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-
-private val avatarColors = listOf(
-    Color(0xFF7E57C2), Color(0xFF26A69A), Color(0xFFEF6C00),
-    Color(0xFF42A5F5), Color(0xFFEC407A), Color(0xFF66BB6A),
-)
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.*
+import com.anymex.app.ui.Avatar
+import com.anymex.app.ui.PillButton
+import com.anymex.app.ui.Poster
+import com.anymex.app.ui.PosterRow
+import com.anymex.app.ui.ProfileBlock
+import com.anymex.app.ui.ScreenHeader
+import com.anymex.app.ui.SearchField
+import com.anymex.app.ui.SectionHeader
+import com.anymex.app.ui.card
+import com.anymex.app.ui.Dimens
 
 private const val INVITE_TEXT =
     "Track anime with me on AnymeX: https://github.com/SADR47/AnymeX/releases/latest"
 
 @Composable
-fun Avatar(person: Person, size: Dp, modifier: Modifier = Modifier) {
-    val bg = avatarColors[(person.id.hashCode() and 0x7fffffff) % avatarColors.size]
-    Box(modifier.size(size).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
-        if (person.avatarUrl != null) {
-            Cover(person.avatarUrl, Modifier.fillMaxSize(), CircleShape)
-        } else {
-            Text(
-                person.name.take(1).uppercase(),
-                color = Color.White,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = (size.value * 0.45f).sp,
-            )
-        }
-    }
-}
+fun PersonAvatar(person: Person, size: Dp, modifier: Modifier = Modifier) =
+    Avatar(person.name, person.avatarUrl, size, modifier)
 
 /** Sample data has no covers; fetch missing ones once from MAL. */
 @Composable
@@ -136,54 +142,33 @@ fun FriendsScreen(app: AnymeXApp, onOpen: (MediaType, Long) -> Unit, onFriend: (
     val covers = rememberCovers(app, watching.filter { it.cover == null }.map { it.type to it.malId })
 
     Column(Modifier.fillMaxSize()) {
-        HeaderBand {
-            Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 18.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Friends", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f))
-                    IconButton(onClick = {
-                        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, INVITE_TEXT)
-                        context.startActivity(Intent.createChooser(send, "Invite friends"))
-                    }) { Icon(Icons.Filled.PersonAdd, contentDescription = "Invite friends") }
-                }
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("Find people or a MAL username") },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (query.isNotEmpty()) {
-                            IconButton(onClick = { query = "" }) { Icon(Icons.Filled.Close, contentDescription = "Clear") }
-                        }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(50),
-                )
-            }
+        ScreenHeader(
+            "Friends",
+            actions = {
+                IconButton(onClick = {
+                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, INVITE_TEXT)
+                    context.startActivity(Intent.createChooser(send, "Invite friends"))
+                }) { Icon(Icons.Filled.PersonAdd, contentDescription = "Invite friends") }
+            },
+        ) {
+            SearchField(query, { query = it }, "Find people or a MAL username")
         }
 
         if (query.isNotBlank()) {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = Dimens.gapS)) {
                 if (isMalUsername(query)) {
                     item {
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                        val name = query.trim()
+                        PersonRow(
+                            Person("mal:$name", name),
+                            line = followError ?: "Follow on MyAnimeList",
+                            lineIsError = followError != null,
                         ) {
-                            Avatar(Person("mal:${query.trim()}", query.trim()), 40.dp)
-                            Spacer(Modifier.width(14.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(query.trim(), style = MaterialTheme.typography.titleSmall)
-                                Text(followError ?: "Follow on MyAnimeList", style = MaterialTheme.typography.bodySmall,
-                                    color = if (followError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            val already = friends.any { it.malName.equals(query.trim(), ignoreCase = true) }
+                            val already = friends.any { it.malName.equals(name, ignoreCase = true) }
                             if (already) {
-                                OutlinedButton(onClick = {}, enabled = false) { Text("Following") }
+                                PillButton("Following", onClick = {}, filled = false, enabled = false)
                             } else {
-                                FilledTonalButton(enabled = !following, onClick = {
+                                PillButton("Follow", enabled = !following, onClick = {
                                     following = true
                                     scope.launch {
                                         try {
@@ -196,70 +181,57 @@ fun FriendsScreen(app: AnymeXApp, onOpen: (MediaType, Long) -> Unit, onFriend: (
                                             following = false
                                         }
                                     }
-                                }) { Text("Follow") }
+                                })
                             }
                         }
                     }
                 }
                 items(results, key = { it.id }) { p ->
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Avatar(p, 40.dp)
-                        Spacer(Modifier.width(14.dp))
-                        Text(p.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    PersonRow(p) {
                         if (p.id in requested) {
-                            OutlinedButton(onClick = {}, enabled = false) { Text("Requested") }
+                            PillButton("Requested", onClick = {}, filled = false, enabled = false)
                         } else {
-                            FilledTonalButton(onClick = { scope.launch { social.requestFriend(p) } }) { Text("Add") }
+                            PillButton("Add", onClick = { scope.launch { social.requestFriend(p) } })
                         }
                     }
                 }
             }
-        } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Dimens.section)) {
             item {
                 LazyRow(
-                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 18.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    contentPadding = PaddingValues(start = Dimens.screen, end = Dimens.screen, top = Dimens.gapL),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.gapL),
                 ) {
                     items(friends, key = { it.id }) { p ->
                         Column(
-                            Modifier.width(60.dp).clickable { onFriend(p.id) },
+                            Modifier.width(56.dp).clickable { onFriend(p.id) },
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Avatar(p, 52.dp)
-                            Spacer(Modifier.height(6.dp))
+                            PersonAvatar(p, Dimens.avatarL)
+                            Spacer(Modifier.height(Dimens.gapS))
                             Text(p.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
             }
-            item { Column(Modifier.padding(horizontal = 20.dp)) { SectionLabel("Friends are watching") } }
+            item { SectionHeader("Friends are watching") }
             item {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
+                PosterRow {
                     items(watching, key = { it.friend.id + it.malId }) { w ->
-                        Column(Modifier.width(96.dp).clickable { onOpen(w.type, w.malId) }) {
-                            Box {
-                                Cover(w.cover ?: covers[w.malId], Modifier.fillMaxWidth().height(136.dp))
-                                Avatar(
-                                    w.friend, 26.dp,
-                                    Modifier.align(Alignment.BottomStart).offset(x = 6.dp, y = (-6).dp)
-                                        .border(2.dp, MaterialTheme.colorScheme.background, CircleShape),
-                                )
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            Text(w.title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("${w.friend.name} · ${w.progress}", style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Poster(
+                            w.cover ?: covers[w.malId], w.title, "${w.friend.name} · ${w.progress}",
+                            onClick = { onOpen(w.type, w.malId) },
+                        ) {
+                            PersonAvatar(
+                                w.friend, 24.dp,
+                                Modifier.align(Alignment.BottomStart).offset(x = 6.dp, y = (-6).dp)
+                                    .border(2.dp, MaterialTheme.colorScheme.background, CircleShape),
+                            )
                         }
                     }
                 }
             }
-            item { Column(Modifier.padding(horizontal = 20.dp)) { SectionLabel("Activity") } }
+            item { SectionHeader("Activity") }
             items(activity, key = { it.id }) { a ->
                 ActivityRow(a, a.id in hearted, onHeart = { social.toggleHeart(a.id) }, onFriend = { onFriend(a.friend.id) })
             }
@@ -269,15 +241,39 @@ fun FriendsScreen(app: AnymeXApp, onOpen: (MediaType, Long) -> Unit, onFriend: (
 }
 
 @Composable
+private fun PersonRow(
+    p: Person,
+    line: String? = null,
+    lineIsError: Boolean = false,
+    trailing: @Composable () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = Dimens.screen, vertical = Dimens.gapS),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PersonAvatar(p, Dimens.avatarS)
+        Column(Modifier.weight(1f).padding(start = Dimens.gapM)) {
+            Text(p.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (line != null) {
+                Text(
+                    line, style = MaterialTheme.typography.bodySmall,
+                    color = if (lineIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        trailing()
+    }
+}
+
+@Composable
 private fun ActivityRow(a: Activity, hearted: Boolean, onHeart: () -> Unit, onFriend: () -> Unit) {
     val mine = a.friend.id == "me"
     Row(
-        Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+        Modifier.fillMaxWidth().padding(start = Dimens.screen, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Avatar(a.friend, 36.dp, if (mine) Modifier else Modifier.clickable(onClick = onFriend))
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
+        PersonAvatar(a.friend, Dimens.avatarS, if (mine) Modifier else Modifier.clickable(onClick = onFriend))
+        Column(Modifier.weight(1f).padding(start = Dimens.gapM)) {
             Text(
                 buildAnnotatedString {
                     withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(a.friend.name) }
@@ -293,7 +289,7 @@ private fun ActivityRow(a: Activity, hearted: Boolean, onHeart: () -> Unit, onFr
                 Icon(
                     if (hearted) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                     contentDescription = if (hearted) "Remove heart" else "Heart",
-                    tint = if (hearted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = if (hearted) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp),
                 )
             }
@@ -303,9 +299,9 @@ private fun ActivityRow(a: Activity, hearted: Boolean, onHeart: () -> Unit, onFr
 
 @Composable
 private fun CaughtUp() {
-    Column(Modifier.fillMaxWidth().padding(top = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
-        Spacer(Modifier.height(6.dp))
+    Column(Modifier.fillMaxWidth().padding(top = Dimens.section), horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
+        Spacer(Modifier.height(Dimens.gapS))
         Text("You're caught up", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -333,42 +329,40 @@ fun FriendScreen(app: AnymeXApp, id: String, onBack: () -> Unit, onOpen: (MediaT
     )
 
     Column(Modifier.fillMaxSize()) {
-        HeaderBand {
-            Row(Modifier.padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
-                if (person != null) {
-                    Avatar(person, 48.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(person.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            if (person.malName != null) "Followed on MyAnimeList" else "Friend · sample",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (person.malName != null) {
-                        TextButton(onClick = { social.unfollow(person); onBack() }) { Text("Unfollow") }
-                    }
+        ScreenHeader(
+            "Friend",
+            onBack = onBack,
+            actions = {
+                if (person != null && person.malName != null) {
+                    TextButton(onClick = { social.unfollow(person); onBack() }) { Text("Unfollow") }
                 }
+            },
+        ) {
+            if (person != null) {
+                ProfileBlock(
+                    person.name, person.avatarUrl,
+                    if (person.malName != null) "Followed on MyAnimeList" else "Friend · sample",
+                )
             }
         }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Dimens.section)) {
             when {
-                error != null -> item { Text(error!!, Modifier.padding(20.dp), color = MaterialTheme.colorScheme.error) }
+                error != null -> item {
+                    Text(error!!, Modifier.padding(Dimens.screen), color = MaterialTheme.colorScheme.error)
+                }
                 s == null -> item {
-                    Text("Loading…", Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Loading…", Modifier.padding(Dimens.screen), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 else -> {
-                    item { Column(Modifier.padding(horizontal = 20.dp)) { SectionLabel("Watching") } }
+                    item { SectionHeader("Watching") }
                     item { ShelfRow(s.watching, covers, "Not watching anything right now.", onOpen) }
-                    item { Column(Modifier.padding(horizontal = 20.dp)) { SectionLabel("Top rated") } }
+                    item { SectionHeader("Top rated") }
                     item { ShelfRow(s.topRated, covers, "No scores yet.", onOpen) }
                     if (s.recent.isNotEmpty()) {
-                        item { Column(Modifier.padding(horizontal = 20.dp)) { SectionLabel("Recently") } }
+                        item { SectionHeader("Recently") }
                         items(s.recent) { line ->
                             Text(line, style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+                                modifier = Modifier.padding(horizontal = Dimens.screen, vertical = 6.dp))
                         }
                     }
                 }
@@ -381,17 +375,12 @@ fun FriendScreen(app: AnymeXApp, id: String, onBack: () -> Unit, onOpen: (MediaT
 private fun ShelfRow(items: List<ShelfItem>, covers: Map<Long, String>, empty: String, onOpen: (MediaType, Long) -> Unit) {
     if (items.isEmpty()) {
         Text(empty, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 20.dp))
+            modifier = Modifier.padding(horizontal = Dimens.screen))
         return
     }
-    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    PosterRow {
         items(items, key = { it.malId }) { i ->
-            Column(Modifier.width(92.dp).clickable { onOpen(i.type, i.malId) }) {
-                Cover(i.cover ?: covers[i.malId], Modifier.fillMaxWidth().height(130.dp))
-                Spacer(Modifier.height(6.dp))
-                Text(i.title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(i.line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            Poster(i.cover ?: covers[i.malId], i.title, i.line, onClick = { onOpen(i.type, i.malId) })
         }
     }
 }
@@ -408,21 +397,22 @@ fun RecommendDialog(app: AnymeXApp, title: String, onDismiss: () -> Unit) {
         confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
         title = { Text("Recommend to…") },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         text = {
             LazyColumn {
                 items(friends, key = { it.id }) { p ->
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(Dimens.cardRadius)).clickable {
                             scope.launch {
                                 social.recommend(p, title)
                                 Toast.makeText(context, "Recommended to ${p.name}", Toast.LENGTH_SHORT).show()
                                 onDismiss()
                             }
-                        }.padding(vertical = 8.dp, horizontal = 4.dp),
+                        }.padding(vertical = Dimens.gapS, horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Avatar(p, 36.dp)
-                        Spacer(Modifier.width(12.dp))
+                        PersonAvatar(p, Dimens.avatarS)
+                        Spacer(Modifier.width(Dimens.gapM))
                         Text(p.name, style = MaterialTheme.typography.bodyLarge)
                     }
                 }

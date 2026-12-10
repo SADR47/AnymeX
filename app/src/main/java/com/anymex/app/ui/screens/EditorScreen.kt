@@ -56,7 +56,30 @@ import com.anymex.app.ui.Dimens
 import com.anymex.app.ui.Divider
 import com.anymex.app.ui.HorizontalPicker
 import com.anymex.app.ui.Motion
-import com.anymex.app.ui.SectionLabel
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.*
+import com.anymex.app.ui.Avatar
+import com.anymex.app.ui.PillButton
+import com.anymex.app.ui.Poster
+import com.anymex.app.ui.PosterRow
+import com.anymex.app.ui.ProfileBlock
+import com.anymex.app.ui.ScreenHeader
+import com.anymex.app.ui.SearchField
+import com.anymex.app.ui.SectionHeader
+import com.anymex.app.ui.card
 
 private val scoreNames = listOf(
     "Not yet scored", "Appalling", "Horrible", "Very bad", "Bad", "Average",
@@ -87,30 +110,33 @@ fun EditorScreen(app: AnymeXApp, type: MediaType, id: Long, onClose: () -> Unit)
 
     Column(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
-            .windowInsetsPadding(WindowInsets.safeDrawing),
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)),
     ) {
-        Row(
-            Modifier.fillMaxWidth().height(Dimens.header).padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "Close without saving") }
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = {
-                library.save(type, id, status, progress, score)
-                onClose()
-            }) { Text("Save", style = MaterialTheme.typography.titleMedium) }
-        }
-        Divider()
+        ScreenHeader(
+            "Edit",
+            onBack = onClose,
+            backIcon = Icons.Filled.Close,
+            actions = {
+                TextButton(onClick = {
+                    library.save(type, id, status, progress, score)
+                    onClose()
+                }) { Text("Save", style = MaterialTheme.typography.labelLarge) }
+            },
+        )
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Dimens.screen),
         ) {
-            Text(e.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 20.dp))
+            Text(e.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = Dimens.gapS))
 
-            SectionLabel("Status", trailing = if (e.airing) (if (type == MediaType.Anime) "Airing" else "Publishing") else null)
+            SectionHeader(
+                "Status",
+                trailing = if (e.airing) (if (type == MediaType.Anime) "Airing" else "Publishing") else null,
+                inset = false,
+            )
             ListFilter.entries.chunked(3).forEach { rowItems ->
                 Row(
-                    Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    Modifier.fillMaxWidth().padding(bottom = Dimens.gapS),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.gapS),
                 ) {
                     rowItems.forEach { f ->
                         StatusButton(
@@ -129,7 +155,7 @@ fun EditorScreen(app: AnymeXApp, type: MediaType, id: Long, onClose: () -> Unit)
                 }
             }
 
-            SectionLabel("Progress", trailing = "${if (e.total > 0) e.total else "??"} ${type.unit()}")
+            SectionHeader("Progress", trailing = "${if (e.total > 0) e.total else "?"} ${type.unit()}", inset = false)
             val max = if (e.total > 0) e.total else maxOf(progress + 200, 500)
             HorizontalPicker(
                 values = (0..max).toList(),
@@ -138,32 +164,22 @@ fun EditorScreen(app: AnymeXApp, type: MediaType, id: Long, onClose: () -> Unit)
                 label = { it.toString() },
             )
 
-            SectionLabel("Score")
-            Text(
-                if (score == 0) scoreNames[0] else "$score · ${scoreNames[score]}",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.align(Alignment.CenterHorizontally)
-                    .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(50))
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-            )
-            Spacer(Modifier.height(8.dp))
+            SectionHeader("Score", trailing = if (score == 0) scoreNames[0] else "$score · ${scoreNames[score]}", inset = false)
             HorizontalPicker(
                 values = scoreValues,
                 selectedIndex = scoreValues.indexOf(score).coerceAtLeast(0),
                 onSelected = { score = scoreValues[it] },
                 label = { if (it == 0) "–" else it.toString() },
             )
-            Spacer(Modifier.height(32.dp))
+            Spacer(Modifier.height(Dimens.section))
         }
         TextButton(
             onClick = { confirmRemove = true },
-            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+            modifier = Modifier.padding(Dimens.gapS),
         ) {
-            Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
+            Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(Dimens.gapS))
             Text("Remove from list", style = MaterialTheme.typography.labelLarge)
         }
     }
@@ -174,13 +190,10 @@ fun EditorScreen(app: AnymeXApp, type: MediaType, id: Long, onClose: () -> Unit)
             title = { Text("Remove ${e.title}?") },
             text = { Text("It will be removed from your MyAnimeList list.") },
             confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmRemove = false
-                        library.remove(type, id)
-                    },
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                ) { Text("Remove") }
+                TextButton(onClick = {
+                    confirmRemove = false
+                    library.remove(type, id)
+                }) { Text("Remove") }
             },
             dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text("Cancel") } },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -191,19 +204,18 @@ fun EditorScreen(app: AnymeXApp, type: MediaType, id: Long, onClose: () -> Unit)
 @Composable
 private fun StatusButton(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val bg by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+        if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.surfaceContainerHigh,
         Motion.spec(200), label = "bg",
     )
-    val shape = RoundedCornerShape(50)
     Box(
-        modifier.height(48.dp).clip(shape).background(bg)
+        modifier.height(Dimens.button).clip(RoundedCornerShape(50)).background(bg)
             .clickable(role = Role.RadioButton, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
         )
     }

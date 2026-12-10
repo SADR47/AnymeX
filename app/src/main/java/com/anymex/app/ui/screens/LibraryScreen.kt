@@ -100,6 +100,30 @@ import com.anymex.app.ui.sharedCover
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.*
+import com.anymex.app.ui.Avatar
+import com.anymex.app.ui.PillButton
+import com.anymex.app.ui.Poster
+import com.anymex.app.ui.PosterRow
+import com.anymex.app.ui.ProfileBlock
+import com.anymex.app.ui.ScreenHeader
+import com.anymex.app.ui.SearchField
+import com.anymex.app.ui.SectionHeader
+import com.anymex.app.ui.card
 
 private enum class SortBy(val label: String) { Updated("Last updated"), Title("Title"), Score("Your score"), Progress("Progress") }
 
@@ -172,12 +196,9 @@ fun LibraryScreen(
     }
 
     Column(Modifier.fillMaxSize()) {
-        HeaderBand {
-            Row(
-                Modifier.fillMaxWidth().padding(start = Dimens.screen, end = 8.dp, top = 12.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Library", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+        ScreenHeader(
+            "Library",
+            actions = {
                 IconButton(onClick = {
                     searching = !searching
                     if (!searching) query = ""
@@ -202,17 +223,11 @@ fun LibraryScreen(
                         )
                     }
                 }
-                TypeToggle(current, onSelect = { app.currentType.value = it }, modifier = Modifier.padding(start = 4.dp))
-            }
+                TypeToggle(current, onSelect = { app.currentType.value = it }, modifier = Modifier.padding(start = 4.dp, end = Dimens.screen - 4.dp))
+            },
+        ) {
             AnimatedVisibility(searching, enter = expandVertically(Motion.spec()), exit = shrinkVertically(Motion.spec())) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    placeholder = { Text("Search your list") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(50),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.screen, vertical = 6.dp),
-                )
+                SearchField(query, { query = it }, "Search your list")
             }
             ScrollableTabRow(
                 selectedTabIndex = pager.currentPage,
@@ -334,7 +349,7 @@ private fun EmptyState(tab: String, onSearch: () -> Unit) {
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                TextButton(onClick = onSearch) { Text("Discover") }
+                PillButton("Discover", onClick = onSearch, filled = false)
             }
         }
     }
@@ -359,9 +374,8 @@ private fun EntryRow(
                 e.cover,
                 Modifier.padding(start = Dimens.screen, top = 8.dp, bottom = 8.dp).width(Dimens.coverWidth - 8.dp).fillMaxHeight()
                     .sharedCover(type, e.malId),
-                shape = RoundedCornerShape(8.dp),
             )
-            Column(Modifier.weight(1f).fillMaxHeight().padding(start = 12.dp, top = 10.dp, bottom = 10.dp)) {
+            Column(Modifier.weight(1f).fillMaxHeight().padding(start = Dimens.gapM, top = 10.dp, bottom = 10.dp)) {
                 Text(e.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     listOfNotNull(
@@ -398,7 +412,7 @@ private fun EntryRow(
                     }
                 }
             }
-            Box(Modifier.fillMaxHeight().padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxHeight().padding(horizontal = Dimens.gapM), contentAlignment = Alignment.Center) {
                 RoundIconButton(
                     Icons.Filled.Add, "Add one ${type.unit()}", onPlus,
                     enabled = e.total == 0 || e.progress < e.total,
@@ -429,10 +443,10 @@ private fun QuickSheet(
     )
 
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.screen).navigationBarsPadding().padding(bottom = 16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.screen).navigationBarsPadding().padding(bottom = Dimens.gapL)) {
             Text(e.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
 
-            Row(Modifier.fillMaxWidth().padding(top = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(top = Dimens.gapL), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (type == MediaType.Anime) "Episode" else "Chapter", style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                 RoundIconButton(Icons.Filled.Remove, "One less", { progress = (progress - 1).coerceAtLeast(0) }, enabled = progress > 0)
@@ -448,8 +462,7 @@ private fun QuickSheet(
                 }, enabled = progress < max)
             }
 
-            Text("Status", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
+            SectionHeader("Status", inset = false)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ListFilter.entries.forEach { f ->
                     val s = f.malStatus(type)
@@ -457,8 +470,7 @@ private fun QuickSheet(
                 }
             }
 
-            Text("Score", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
+            SectionHeader("Score", inset = false)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(end = 8.dp)) {
                 items((0..10).toList()) { n ->
                     FilterChip(
@@ -470,10 +482,10 @@ private fun QuickSheet(
                 }
             }
 
-            Row(Modifier.fillMaxWidth().padding(top = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onFullEdit) { Text("Full editor") }
+            Row(Modifier.fillMaxWidth().padding(top = Dimens.section), verticalAlignment = Alignment.CenterVertically) {
+                PillButton("Full editor", onClick = onFullEdit, filled = false)
                 Spacer(Modifier.weight(1f))
-                Button(onClick = { onSave(status, progress, score) }, shape = RoundedCornerShape(50)) { Text("Save") }
+                PillButton("Save", onClick = { onSave(status, progress, score) })
             }
         }
     }

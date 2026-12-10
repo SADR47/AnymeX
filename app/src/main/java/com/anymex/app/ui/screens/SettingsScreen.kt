@@ -71,6 +71,30 @@ import com.anymex.app.ui.Dimens
 import com.anymex.app.ui.HeaderBand
 import kotlinx.coroutines.launch
 import java.util.Locale
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.*
+import com.anymex.app.ui.Avatar
+import com.anymex.app.ui.PillButton
+import com.anymex.app.ui.Poster
+import com.anymex.app.ui.PosterRow
+import com.anymex.app.ui.ProfileBlock
+import com.anymex.app.ui.ScreenHeader
+import com.anymex.app.ui.SearchField
+import com.anymex.app.ui.SectionHeader
+import com.anymex.app.ui.card
 
 private enum class Sheet { Theme, StartOn }
 
@@ -96,19 +120,8 @@ fun SettingsScreen(app: AnymeXApp, onBack: () -> Unit) {
     LaunchedEffect(Unit) { runCatching { app.library.profile() }.onSuccess { profile = it } }
 
     Column(Modifier.fillMaxSize()) {
-        HeaderBand {
-            Row(
-                Modifier.fillMaxWidth().height(Dimens.header).padding(horizontal = Dimens.screen),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onBack, modifier = Modifier.padding(end = 4.dp)) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                }
-                Text("Settings", style = MaterialTheme.typography.titleLarge)
-            }
-        }
+        ScreenHeader("Settings", onBack = onBack)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Dimens.screen)) {
-
             Group("Appearance") {
                 SettingRow(Icons.Filled.Palette, "Theme", theme.label()) { sheet = Sheet.Theme }
             }
@@ -135,19 +148,16 @@ fun SettingsScreen(app: AnymeXApp, onBack: () -> Unit) {
                 SettingRow(Icons.Filled.Info, "Version", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", onClick = null)
             }
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(Dimens.section))
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.error.copy(alpha = 0.10f))
-                    .clickable { confirmLogout = true }
-                    .padding(16.dp),
+                Modifier.fillMaxWidth().card().clickable { confirmLogout = true }.padding(Dimens.gapL),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.AutoMirrored.Filled.Logout, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
-                Text("  Log out", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleSmall)
+                Icon(Icons.AutoMirrored.Filled.Logout, null, modifier = Modifier.size(18.dp))
+                Text("  Log out", style = MaterialTheme.typography.labelLarge)
             }
-            Spacer(Modifier.height(32.dp))
+            Spacer(Modifier.height(Dimens.section))
         }
     }
 
@@ -155,35 +165,25 @@ fun SettingsScreen(app: AnymeXApp, onBack: () -> Unit) {
         ModalBottomSheet(
             onDismissRequest = { sheet = null },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.screen).navigationBarsPadding().padding(bottom = 16.dp)) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.screen).navigationBarsPadding().padding(bottom = Dimens.gapL)) {
                 when (sheet) {
                     Sheet.Theme -> {
-                        Text("Theme", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 16.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            ThemeMode.entries.forEach { m ->
-                                ThemeTile(m, selected = m == theme, Modifier.weight(1f)) {
-                                    scope.launch { settings.setTheme(m) }
-                                    sheet = null
-                                }
+                        Text("Theme", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = Dimens.gapS))
+                        ThemeMode.entries.forEach { m ->
+                            ChoiceRow(m.label(), m == theme) {
+                                scope.launch { settings.setTheme(m) }
+                                sheet = null
                             }
                         }
                     }
                     Sheet.StartOn -> {
-                        Text("Open the app on", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 8.dp))
+                        Text("Open the app on", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = Dimens.gapS))
                         MediaType.entries.forEach { t ->
-                            Row(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                                    .clickable {
-                                        scope.launch { settings.setDefaultTab(t) }
-                                        sheet = null
-                                    }
-                                    .padding(horizontal = 8.dp, vertical = 16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(t.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                                if (t == tab) Icon(Icons.Filled.Check, "Selected", tint = MaterialTheme.colorScheme.primary)
+                            ChoiceRow(t.name, t == tab) {
+                                scope.launch { settings.setDefaultTab(t) }
+                                sheet = null
                             }
                         }
                     }
@@ -199,13 +199,10 @@ fun SettingsScreen(app: AnymeXApp, onBack: () -> Unit) {
             title = { Text("Log out?") },
             text = { Text("Your list stays on MyAnimeList. Changes not yet synced will be lost.") },
             confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmLogout = false
-                        app.scope.launch { app.logout() }
-                    },
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                ) { Text("Log out") }
+                TextButton(onClick = {
+                    confirmLogout = false
+                    app.scope.launch { app.logout() }
+                }) { Text("Log out") }
             },
             dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text("Cancel") } },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -213,18 +210,10 @@ fun SettingsScreen(app: AnymeXApp, onBack: () -> Unit) {
     }
 }
 
-
 @Composable
 private fun Group(title: String, content: @Composable () -> Unit) {
-    Text(
-        title,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 4.dp, top = 24.dp, bottom = 8.dp),
-    )
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
-        content()
-    }
+    SectionHeader(title, inset = false)
+    Column(Modifier.fillMaxWidth().card()) { content() }
 }
 
 @Composable
@@ -232,14 +221,14 @@ private fun SettingRow(icon: ImageVector, title: String, value: String?, onClick
     Row(
         Modifier.fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = Dimens.gapL, vertical = Dimens.gapM),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+            Modifier.size(Dimens.avatarS).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest),
             contentAlignment = Alignment.Center,
-        ) { Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)) }
-        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+        ) { Icon(icon, null, modifier = Modifier.size(18.dp)) }
+        Column(Modifier.weight(1f).padding(start = Dimens.gapM)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             if (value != null) {
                 Text(value, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -251,40 +240,14 @@ private fun SettingRow(icon: ImageVector, title: String, value: String?, onClick
     }
 }
 
-/** A tiny mock screen in the theme's colours. */
 @Composable
-private fun ThemeTile(mode: ThemeMode, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val (bg, card, line) = when (mode) {
-        ThemeMode.Light -> Triple(Color(0xFFF7F7FA), Color(0xFFE6E6EE), Color(0xFF4F4CC4))
-        ThemeMode.Amoled -> Triple(Color.Black, Color(0xFF1C1C22), Color(0xFF8F8FFF))
-        ThemeMode.System -> Triple(Color(0xFF7A7A86), Color(0xFFB8B8C4), Color(0xFF4F4CC4))
-    }
-    Column(modifier.clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
-        Column(
-            Modifier.fillMaxWidth().aspectRatio(0.62f).clip(RoundedCornerShape(14.dp))
-                .border(
-                    if (selected) 3.dp else 1.dp,
-                    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                    RoundedCornerShape(14.dp),
-                )
-                .background(bg).padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            repeat(3) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.width(18.dp).height(26.dp).clip(RoundedCornerShape(4.dp)).background(card))
-                    Column(Modifier.padding(start = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(50)).background(card))
-                        Box(Modifier.fillMaxWidth(0.6f).height(5.dp).clip(RoundedCornerShape(50)).background(line))
-                    }
-                }
-            }
-        }
-        Text(
-            mode.label(),
-            style = MaterialTheme.typography.labelLarge,
-            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(top = 8.dp),
-        )
+private fun ChoiceRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(Dimens.cardRadius)).clickable(onClick = onClick)
+            .padding(horizontal = Dimens.gapS, vertical = Dimens.gapL),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        if (selected) Icon(Icons.Filled.Check, "Selected")
     }
 }

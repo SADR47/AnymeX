@@ -46,15 +46,14 @@ fun LoginScreen(auth: MalAuth) {
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(32.dp))
-            Button(
+            com.anymex.app.ui.PillButton(
+                "Log in with MyAnimeList",
                 onClick = {
-                    scope.launch {
-                        CustomTabsIntent.Builder().build().launchUrl(context, auth.loginUri())
-                    }
+                    scope.launch { CustomTabsIntent.Builder().build().launchUrl(context, auth.loginUri()) }
                 },
                 enabled = auth.isConfigured,
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("Log in with MyAnimeList") }
+            )
 
             val message = if (!auth.isConfigured) "This build has no MAL Client ID." else error
             if (message != null) {
