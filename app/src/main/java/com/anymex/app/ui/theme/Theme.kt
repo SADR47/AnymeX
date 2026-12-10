@@ -83,7 +83,7 @@ private val AmoledColors = darkColorScheme(
     scrim = Color.Black,
 )
 
-(ExperimentalTextApi::class)
+@OptIn(ExperimentalTextApi::class)
 private fun inter(w: Int) = Font(R.font.inter, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
 
 private val Inter = FontFamily(inter(400), inter(500), inter(600), inter(700))
