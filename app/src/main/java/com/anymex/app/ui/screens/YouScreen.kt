@@ -106,8 +106,8 @@ fun YouScreen(app: AnymeXApp, onOpen: (MediaType, Long) -> Unit, onSettings: () 
                 item {
                     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(topRated, key = { it.type + it.malId }) { e ->
-                            Column(Modifier.width(100.dp).clickable { onOpen(MediaType.valueOf(e.type), e.malId) }) {
-                                Cover(e.cover, Modifier.fillMaxWidth().height(142.dp))
+                            Column(Modifier.width(88.dp).clickable { onOpen(MediaType.valueOf(e.type), e.malId) }) {
+                                Cover(e.cover, Modifier.fillMaxWidth().height(124.dp))
                                 Spacer(Modifier.height(6.dp))
                                 Text(e.title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text("★ ${e.score}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)

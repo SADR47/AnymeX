@@ -242,9 +242,9 @@ fun FriendsScreen(app: AnymeXApp, onOpen: (MediaType, Long) -> Unit, onFriend: (
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     items(watching, key = { it.friend.id + it.malId }) { w ->
-                        Column(Modifier.width(112.dp).clickable { onOpen(w.type, w.malId) }) {
+                        Column(Modifier.width(96.dp).clickable { onOpen(w.type, w.malId) }) {
                             Box {
-                                Cover(w.cover ?: covers[w.malId], Modifier.fillMaxWidth().height(160.dp))
+                                Cover(w.cover ?: covers[w.malId], Modifier.fillMaxWidth().height(136.dp))
                                 Avatar(
                                     w.friend, 26.dp,
                                     Modifier.align(Alignment.BottomStart).offset(x = 6.dp, y = (-6).dp)
@@ -386,8 +386,8 @@ private fun ShelfRow(items: List<ShelfItem>, covers: Map<Long, String>, empty: S
     }
     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         items(items, key = { it.malId }) { i ->
-            Column(Modifier.width(104.dp).clickable { onOpen(i.type, i.malId) }) {
-                Cover(i.cover ?: covers[i.malId], Modifier.fillMaxWidth().height(148.dp))
+            Column(Modifier.width(92.dp).clickable { onOpen(i.type, i.malId) }) {
+                Cover(i.cover ?: covers[i.malId], Modifier.fillMaxWidth().height(130.dp))
                 Spacer(Modifier.height(6.dp))
                 Text(i.title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(i.line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

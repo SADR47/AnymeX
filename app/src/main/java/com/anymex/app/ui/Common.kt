@@ -82,12 +82,12 @@ import com.anymex.app.data.MediaType
 /** One set of sizes for every screen. */
 object Dimens {
     val screen = 16.dp
-    val rowHeight = 140.dp
-    val coverWidth = 100.dp
+    val rowHeight = 100.dp
+    val coverWidth = 74.dp
     val button = 40.dp
-    val bar = 8.dp
+    val bar = 3.dp
     val corner = 4.dp
-    val header = 56.dp
+    val header = 52.dp
 }
 
 /** One motion curve for every screen: snappy in (~220 ms), quicker out (~150 ms). */
@@ -157,7 +157,7 @@ fun RoundIconButton(
     else MaterialTheme.colorScheme.surfaceContainerHigh
     Box(
         modifier
-            .size(44.dp)
+            .size(36.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(CircleShape)
             .background(bg)
@@ -170,7 +170,7 @@ fun RoundIconButton(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = description, tint = tint, modifier = Modifier.size(22.dp))
+        Icon(icon, contentDescription = description, tint = tint, modifier = Modifier.size(18.dp))
     }
 }
 

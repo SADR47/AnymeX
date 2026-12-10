@@ -14,6 +14,13 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -226,21 +233,25 @@ fun AnymeXNavHost(app: AnymeXApp, nav: NavHostController = rememberNavController
             enter = slideInVertically(Motion.spec()) { it } + fadeIn(Motion.spec()),
             exit = slideOutVertically(Motion.spec()) { it } + fadeOut(Motion.spec(Motion.EXIT)),
         ) {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                topLevel.forEach { item ->
-                    NavigationBarItem(
-                        selected = route == item.route,
-                        onClick = { openTab(item.route) },
-                        icon = { Icon(item.icon, contentDescription = null) },
-                        label = { Text(item.label) },
-                        colors = NavigationBarItemDefaults.colors(
-                            indicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-                            selectedIconColor = MaterialTheme.colorScheme.onSurface,
-                            selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                            unselectedIconColor = MaterialTheme.colorScheme.outline,
-                            unselectedTextColor = MaterialTheme.colorScheme.outline,
-                        ),
-                    )
+            // Slim custom bar: hairline on top, icon + small label, no pill.
+            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)) {
+                androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                androidx.compose.foundation.layout.Row(
+                    Modifier.fillMaxWidth().navigationBarsPadding().height(56.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                ) {
+                    topLevel.forEach { item ->
+                        val selected = route == item.route
+                        val tint = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline
+                        Column(
+                            Modifier.weight(1f).fillMaxHeight().clickable { openTab(item.route) },
+                            horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+                            verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+                        ) {
+                            Icon(item.icon, contentDescription = item.label, tint = tint, modifier = Modifier.size(22.dp))
+                            Text(item.label, style = MaterialTheme.typography.labelSmall, color = tint)
+                        }
+                    }
                 }
             }
         }
