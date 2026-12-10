@@ -164,7 +164,7 @@ fun SettingsScreen(app: AnymeXApp, onBack: () -> Unit) {
         ModalBottomSheet(
             onDismissRequest = { sheet = null },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
         ) {
             Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.screen).navigationBarsPadding().padding(bottom = Dimens.gapL)) {
                 when (sheet) {
@@ -204,7 +204,7 @@ fun SettingsScreen(app: AnymeXApp, onBack: () -> Unit) {
                 }) { Text("Log out") }
             },
             dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text("Cancel") } },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
         )
     }
 }
@@ -224,9 +224,9 @@ private fun SettingRow(icon: ImageVector, title: String, value: String?, onClick
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(Dimens.avatarS).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            Modifier.size(Dimens.avatarS).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
             contentAlignment = Alignment.Center,
-        ) { Icon(icon, null, modifier = Modifier.size(18.dp)) }
+        ) { Icon(icon, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(20.dp)) }
         Column(Modifier.weight(1f).padding(start = Dimens.gapM)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             if (value != null) {

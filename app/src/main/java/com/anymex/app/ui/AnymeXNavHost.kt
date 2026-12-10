@@ -51,6 +51,34 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material.icons.outlined.AccountCircle as AccountCircleOutlined
+import androidx.compose.material.icons.outlined.Explore as ExploreOutlined
+import androidx.compose.material.icons.outlined.People as PeopleOutlined
+import androidx.compose.material.icons.outlined.VideoLibrary as VideoLibraryOutlined
+import androidx.compose.material.icons.filled.VideoLibrary
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import kotlin.math.abs
 import com.anymex.app.AnymeXApp
 import com.anymex.app.data.MediaType
 import com.anymex.app.ui.screens.DetailsScreen
@@ -77,13 +105,13 @@ object Routes {
     fun edit(type: MediaType, id: Long) = "edit/${type.name}/$id"
 }
 
-private data class TopLevel(val route: String, val label: String, val icon: ImageVector)
+private data class TopLevel(val route: String, val label: String, val icon: ImageVector, val selectedIcon: ImageVector)
 
 private val topLevel = listOf(
-    TopLevel(Routes.LIBRARY, "Library", Icons.AutoMirrored.Filled.List),
-    TopLevel(Routes.FRIENDS, "Friends", Icons.Filled.People),
-    TopLevel(Routes.SEARCH, "Discover", Icons.Filled.Explore),
-    TopLevel(Routes.YOU, "You", Icons.Filled.AccountCircle),
+    TopLevel(Routes.LIBRARY, "Library", Icons.Outlined.VideoLibraryOutlined, Icons.Filled.VideoLibrary),
+    TopLevel(Routes.FRIENDS, "Friends", Icons.Outlined.PeopleOutlined, Icons.Filled.People),
+    TopLevel(Routes.SEARCH, "Discover", Icons.Outlined.ExploreOutlined, Icons.Filled.Explore),
+    TopLevel(Routes.YOU, "You", Icons.Outlined.AccountCircleOutlined, Icons.Filled.AccountCircle),
 )
 
 @Composable
@@ -101,7 +129,7 @@ fun AnymeXRoot(app: AnymeXApp) {
 private fun AnimatedVisibilityScope.Scoped(content: @Composable () -> Unit) {
     // Every page is opaque, so a sliding page fully covers the one under it.
     CompositionLocalProvider(LocalNavScope provides this) {
-        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { content() }
+        Box(Modifier.fillMaxSize().appBackground()) { content() }
     }
 }
 
@@ -127,9 +155,14 @@ fun AnymeXNavHost(app: AnymeXApp, nav: NavHostController = rememberNavController
         restoreState = true
     }
 
-    Column(Modifier.fillMaxSize()) {
-        SharedTransitionLayout(Modifier.weight(1f)) {
-            CompositionLocalProvider(LocalSharedScope provides this) {
+    val haze = remember { HazeState() }
+    val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val barPad = if (showBar) navInset + 100.dp else 0.dp
+
+    Box(Modifier.fillMaxSize()) {
+        // Screens are the blur source; the floating glass tab bar frosts whatever scrolls under it.
+        SharedTransitionLayout(Modifier.fillMaxSize().hazeSource(haze)) {
+            CompositionLocalProvider(LocalSharedScope provides this, LocalBarPadding provides barPad) {
                 NavHost(
                     navController = nav,
                     startDestination = Routes.LIBRARY,
@@ -230,28 +263,56 @@ fun AnymeXNavHost(app: AnymeXApp, nav: NavHostController = rememberNavController
         }
         AnimatedVisibility(
             visible = showBar,
-            enter = slideInVertically(Motion.spec()) { it } + fadeIn(Motion.spec()),
-            exit = slideOutVertically(Motion.spec()) { it } + fadeOut(Motion.spec(Motion.EXIT)),
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = slideInVertically(Motion.soft()) { it } + fadeIn(Motion.spec()),
+            exit = slideOutVertically(Motion.spec(Motion.EXIT)) { it } + fadeOut(Motion.spec(Motion.EXIT)),
         ) {
-            // Slim custom bar: hairline on top, icon + small label, no pill.
-            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)) {
-                androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                androidx.compose.foundation.layout.Row(
-                    Modifier.fillMaxWidth().navigationBarsPadding().height(56.dp),
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                ) {
-                    topLevel.forEach { item ->
-                        val selected = route == item.route
-                        val tint = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline
-                        Column(
-                            Modifier.weight(1f).fillMaxHeight().clickable { openTab(item.route) },
-                            horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
-                            verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
-                        ) {
-                            Icon(item.icon, contentDescription = item.label, tint = tint, modifier = Modifier.size(22.dp))
-                            Text(item.label, style = MaterialTheme.typography.labelSmall, color = tint)
-                        }
+            CompositionLocalProvider(LocalHaze provides haze) {
+                GlassTabBar(route) { openTab(it) }
+            }
+        }
+    }
+}
+
+/** Floating glass tab bar; a liquid pill slides (and stretches a little) to the chosen tab. */
+@Composable
+private fun GlassTabBar(route: String?, onOpen: (String) -> Unit) {
+    val selected = topLevel.indexOfFirst { it.route == route }.coerceAtLeast(0)
+    val pos by animateFloatAsState(selected.toFloat(), spring(dampingRatio = 0.68f, stiffness = 380f), label = "pill")
+    val c = MaterialTheme.colorScheme
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp)
+            .height(68.dp).glass(RoundedCornerShape(34.dp), blur = true).padding(6.dp),
+    ) {
+        val w = maxWidth / topLevel.size
+        val stretch = 1f + abs(pos - selected).coerceAtMost(1f) * 0.35f
+        Box(
+            Modifier.offset(x = w * pos).width(w).fillMaxHeight()
+                .graphicsLayer { scaleX = stretch; scaleY = 1f / (1f + (stretch - 1f) * 0.5f) }
+                .clip(RoundedCornerShape(28.dp)).background(c.primary.copy(alpha = 0.18f)),
+        )
+        Row(Modifier.fillMaxSize()) {
+            topLevel.forEachIndexed { i, item ->
+                val on = i == selected
+                val bounce = remember { Animatable(1f) }
+                LaunchedEffect(on) {
+                    if (on) {
+                        bounce.snapTo(0.75f)
+                        bounce.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessMedium))
                     }
+                }
+                val tint by animateColorAsState(if (on) c.primary else c.onSurfaceVariant, Motion.spec(), label = "tint")
+                Column(
+                    Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(28.dp))
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onOpen(item.route) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        if (on) item.selectedIcon else item.icon, contentDescription = item.label, tint = tint,
+                        modifier = Modifier.size(24.dp).graphicsLayer { scaleX = bounce.value; scaleY = bounce.value },
+                    )
+                    Text(item.label, style = MaterialTheme.typography.labelSmall, color = tint)
                 }
             }
         }

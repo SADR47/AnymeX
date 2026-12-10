@@ -1,5 +1,14 @@
 package com.anymex.app.ui.screens
 
+import com.anymex.app.ui.StatusChip
+import com.anymex.app.ui.PlusButton
+import com.anymex.app.ui.RollingNumber
+import com.anymex.app.ui.glass
+import com.anymex.app.ui.sharedCover
+import android.os.Build
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -114,6 +123,8 @@ fun DetailsScreen(app: AnymeXApp, type: MediaType, id: Long, onBack: () -> Unit,
     var recommending by remember { mutableStateOf(false) }
     if (recommending) RecommendDialog(app, title) { recommending = false }
 
+    Box(Modifier.fillMaxSize()) {
+    CoverGlow(cover)
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(
             "",
@@ -129,9 +140,10 @@ fun DetailsScreen(app: AnymeXApp, type: MediaType, id: Long, onBack: () -> Unit,
         ) {
             // Cover beside title and facts.
             Row {
-                Cover(cover, Modifier.width(Dimens.posterLarge).aspectRatio(0.7f))
+                Cover(cover, Modifier.width(Dimens.posterLarge).aspectRatio(0.7f).sharedCover(type, id), RoundedCornerShape(16.dp))
                 Column(Modifier.weight(1f).padding(start = Dimens.gapL)) {
-                    Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    Text(title, style = MaterialTheme.typography.headlineSmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    e?.let { StatusChip(it.status, Modifier.padding(top = Dimens.gapS)) }
                     n?.altTitles?.ja?.takeIf { it.isNotBlank() }?.let {
                         Text(
                             it, style = MaterialTheme.typography.bodySmall,
@@ -151,7 +163,7 @@ fun DetailsScreen(app: AnymeXApp, type: MediaType, id: Long, onBack: () -> Unit,
                         )
                         Column(Modifier.padding(top = Dimens.gapS), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             facts.forEach {
-                                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -162,10 +174,9 @@ fun DetailsScreen(app: AnymeXApp, type: MediaType, id: Long, onBack: () -> Unit,
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.gapS), verticalArrangement = Arrangement.spacedBy(Dimens.gapS)) {
                     n.genres.forEach { g ->
                         Text(
-                            g.name, style = MaterialTheme.typography.labelMedium,
-                            modifier = Modifier.clip(RoundedCornerShape(50))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                .padding(horizontal = Dimens.gapM, vertical = 6.dp),
+                            g.name, style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.glass(RoundedCornerShape(50))
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
                         )
                     }
                 }
@@ -178,28 +189,40 @@ fun DetailsScreen(app: AnymeXApp, type: MediaType, id: Long, onBack: () -> Unit,
 
             if (e != null) {
                 ProgressCard(e, type) { scope.launch { library.increment(type, id) } }
-                PillButton("Edit", onClick = onEdit, modifier = Modifier.fillMaxWidth(), filled = false, icon = Icons.Filled.Edit)
+                PillButton("Edit entry", onClick = onEdit, modifier = Modifier.fillMaxWidth(), icon = Icons.Filled.Edit)
             } else if (n != null) {
-                PillButton("Add to list", onClick = { library.add(type, n) }, modifier = Modifier.fillMaxWidth(), icon = Icons.Filled.Add)
+                PillButton("Add to list", onClick = { library.add(type, n) }, modifier = Modifier.fillMaxWidth(), icon = Icons.Filled.Add, accent = true)
             }
 
             n?.synopsis?.takeIf { it.isNotBlank() }?.let {
                 Column {
                     SectionHeader("Synopsis", inset = false)
-                    Text(it, style = MaterialTheme.typography.bodyMedium)
+                    Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f))
                 }
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
     }
+    }
+}
+
+/** The cover, heavily blurred and faded into the page, so each title tints its own screen. */
+@Composable
+private fun CoverGlow(url: String?) {
+    if (url == null || Build.VERSION.SDK_INT < 31) return
+    val bg = MaterialTheme.colorScheme.background
+    Box(Modifier.fillMaxWidth().height(440.dp)) {
+        Cover(url, Modifier.fillMaxSize().blur(70.dp).graphicsLayer { alpha = 0.6f }, RectangleShape)
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(bg.copy(alpha = 0.15f), bg.copy(alpha = 0.7f), bg))))
+    }
 }
 
 @Composable
 private fun RatingTile(label: String, value: String, extra: String?, modifier: Modifier) {
-    Column(modifier.card().padding(horizontal = Dimens.gapL, vertical = Dimens.gapM)) {
+    Column(modifier.glass(RoundedCornerShape(Dimens.cardRadius)).padding(horizontal = Dimens.gapL, vertical = 14.dp)) {
         Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-            Icon(Icons.Filled.Star, null, modifier = Modifier.size(18.dp))
+            Icon(Icons.Filled.Star, null, tint = Color(0xFFFFC857), modifier = Modifier.size(20.dp))
             Text(" $value", style = MaterialTheme.typography.titleLarge)
             if (extra != null) {
                 Spacer(Modifier.weight(1f))
@@ -222,31 +245,27 @@ private fun statusName(status: String) = when (status) {
 
 @Composable
 private fun ProgressCard(e: EntryEntity, type: MediaType, onPlus: () -> Unit) {
+    val done = e.total > 0 && e.progress >= e.total
     Row(
-        Modifier.fillMaxWidth().card().padding(Dimens.gapL),
+        Modifier.fillMaxWidth().glass(RoundedCornerShape(Dimens.cardRadius)).padding(Dimens.gapL),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(statusName(e.status), style = MaterialTheme.typography.titleMedium)
-            Text(
-                "${e.progress} / ${if (e.total > 0) e.total else "?"} ${type.unit()}",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 2.dp, bottom = Dimens.gapS),
-            )
-            ProgressBar(if (e.total > 0) e.progress / e.total.toFloat() else 0f)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val grey = MaterialTheme.colorScheme.onSurfaceVariant
+                Text(if (type == MediaType.Anime) "Episode " else "Chapter ", style = MaterialTheme.typography.bodyMedium, color = grey)
+                RollingNumber(e.progress, MaterialTheme.typography.titleMedium)
+                Text(" of ${if (e.total > 0) e.total else "?"}", style = MaterialTheme.typography.bodyMedium, color = grey)
+            }
+            ProgressBar(if (e.total > 0) e.progress / e.total.toFloat() else 0f, Modifier.padding(top = Dimens.gapS))
         }
-        val canPlus = e.total == 0 || e.progress < e.total
-        val c = MaterialTheme.colorScheme
-        Box(
-            Modifier.padding(start = Dimens.gapL).size(48.dp).clip(CircleShape)
-                .background(if (canPlus) c.onSurface else c.surfaceVariant)
-                .clickable(enabled = canPlus, onClick = onPlus),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                "+1", style = MaterialTheme.typography.titleMedium,
-                color = if (canPlus) c.surface else c.onSurfaceVariant,
-            )
-        }
+        PlusButton(
+            "Add one ${type.unit()}", onPlus,
+            modifier = Modifier.padding(start = Dimens.gapL),
+            enabled = !done,
+            completes = e.total > 0 && e.progress + 1 >= e.total,
+            done = done,
+            size = 52.dp,
+        )
     }
 }

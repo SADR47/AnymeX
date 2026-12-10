@@ -7,80 +7,94 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
-import com.anymex.app.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.anymex.app.R
 import com.anymex.app.data.ThemeMode
 
-private val Ink = Color(0xFF0B0B0B)
-private val Mute = Color(0xFF8A8A8A)
+/** Quiet glass: tinted night base, one violet accent, cover art for the rest of the colour. */
+private val Violet = Color(0xFF8B7CFF)
+private val VioletDeep = Color(0xFF6A5AE0)
 
-/** Mono, light: white, black and greys only. Cover art is the only colour. */
-private val LightColors = lightColorScheme(
-    primary = Ink,
-    onPrimary = Color.White,
-    primaryContainer = Ink,
-    onPrimaryContainer = Color.White,
-    secondary = Ink,
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFFF0F0F0),
-    onSecondaryContainer = Ink,
-    tertiary = Ink,
-    background = Color.White,
-    onBackground = Ink,
-    surface = Color.White,
-    onSurface = Ink,
-    surfaceVariant = Color(0xFFEDEDED),
-    onSurfaceVariant = Color(0xFF6B6B6B),
-    surfaceContainerLowest = Color.White,
-    surfaceContainerLow = Color.White,
-    surfaceContainer = Color.White,
-    surfaceContainerHigh = Color(0xFFF3F3F3),
-    surfaceContainerHighest = Color(0xFFEBEBEB),
-    outline = Color(0xFFB5B5B5),
-    outlineVariant = Color(0xFFEDEDED),
-    inverseSurface = Ink,
-    inverseOnSurface = Color.White,
-    inversePrimary = Color.White,
-    error = Color(0xFFC62828),
+private val DarkColors = darkColorScheme(
+    primary = Violet,
+    onPrimary = Color(0xFF120F2E),
+    primaryContainer = Color(0xFF2A2552),
+    onPrimaryContainer = Color(0xFFDAD4FF),
+    secondary = Color(0xFFC9CBD6),
+    onSecondary = Color(0xFF0E1016),
+    secondaryContainer = Color(0xFF232836),
+    onSecondaryContainer = Color(0xFFF2F3F7),
+    tertiary = Color(0xFFFF9B7A),
+    onTertiary = Color(0xFF2E120A),
+    background = Color(0xFF0E1016),
+    onBackground = Color(0xFFF2F3F7),
+    surface = Color(0xFF0E1016),
+    onSurface = Color(0xFFF2F3F7),
+    surfaceVariant = Color(0xFF262B38),
+    onSurfaceVariant = Color(0xFF9EA3B6),
+    surfaceContainerLowest = Color(0xFF0A0C11),
+    surfaceContainerLow = Color(0xFF12141B),
+    surfaceContainer = Color(0xFF161922),
+    surfaceContainerHigh = Color(0xFF1C2029),
+    surfaceContainerHighest = Color(0xFF252A36),
+    surfaceBright = Color(0xFF2A2F3C),
+    surfaceDim = Color(0xFF0E1016),
+    outline = Color(0xFF5A6075),
+    outlineVariant = Color(0xFF242837),
+    inverseSurface = Color(0xFFF2F3F7),
+    inverseOnSurface = Color(0xFF0E1016),
+    inversePrimary = VioletDeep,
+    error = Color(0xFFFF7A85),
+    scrim = Color.Black,
 )
 
-/** Mono AMOLED: pure black, white text, grey details. Cover art is the only colour. */
-private val AmoledColors = darkColorScheme(
-    primary = Color.White,
-    onPrimary = Color.Black,
-    primaryContainer = Color.White,
-    onPrimaryContainer = Color.Black,
-    secondary = Color.White,
-    onSecondary = Color.Black,
-    secondaryContainer = Color(0xFF161616),
-    onSecondaryContainer = Color.White,
-    tertiary = Color.White,
+/** Same look on true black for OLED screens. */
+private val AmoledColors = DarkColors.copy(
     background = Color.Black,
-    onBackground = Color.White,
     surface = Color.Black,
-    onSurface = Color.White,
-    surfaceVariant = Color(0xFF1E1E1E),
-    onSurfaceVariant = Mute,
-    surfaceContainerLowest = Color.Black,
-    surfaceContainerLow = Color.Black,
-    surfaceContainer = Color.Black,
-    surfaceContainerHigh = Color(0xFF121212),
-    surfaceContainerHighest = Color(0xFF1A1A1A),
-    surfaceBright = Color(0xFF1A1A1A),
     surfaceDim = Color.Black,
-    outline = Color(0xFF4A4A4A),
-    outlineVariant = Color(0xFF161616),
-    inverseSurface = Color.White,
-    inverseOnSurface = Color.Black,
-    inversePrimary = Color.Black,
-    error = Color(0xFFEF6B6B),
-    scrim = Color.Black,
+    surfaceContainerLowest = Color.Black,
+    surfaceContainerLow = Color(0xFF08090C),
+    surfaceContainer = Color(0xFF0E1015),
+    surfaceContainerHigh = Color(0xFF15171E),
+    surfaceContainerHighest = Color(0xFF1E212A),
+    outlineVariant = Color(0xFF1A1D27),
+)
+
+private val LightColors = lightColorScheme(
+    primary = VioletDeep,
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFE7E3FF),
+    onPrimaryContainer = Color(0xFF231B66),
+    secondary = Color(0xFF4A4F61),
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFE9E9F1),
+    onSecondaryContainer = Color(0xFF12131A),
+    tertiary = Color(0xFFD9653F),
+    onTertiary = Color.White,
+    background = Color(0xFFF5F5F9),
+    onBackground = Color(0xFF12131A),
+    surface = Color(0xFFF5F5F9),
+    onSurface = Color(0xFF12131A),
+    surfaceVariant = Color(0xFFE3E4EC),
+    onSurfaceVariant = Color(0xFF5E6375),
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color(0xFFFAFAFD),
+    surfaceContainer = Color.White,
+    surfaceContainerHigh = Color(0xFFEEEEF4),
+    surfaceContainerHighest = Color(0xFFE5E5EE),
+    outline = Color(0xFFA3A7B7),
+    outlineVariant = Color(0xFFE1E2EA),
+    inverseSurface = Color(0xFF12131A),
+    inverseOnSurface = Color.White,
+    inversePrimary = Violet,
+    error = Color(0xFFD23B4A),
 )
 
 @OptIn(ExperimentalTextApi::class)
@@ -88,36 +102,34 @@ private fun inter(w: Int) = Font(R.font.inter, FontWeight(w), variationSettings 
 
 private val Inter = FontFamily(inter(400), inter(500), inter(600), inter(700))
 
-private fun TextStyle.inter() = copy(fontFamily = Inter)
+private fun style(size: Int, line: Int, weight: FontWeight = FontWeight.Normal) =
+    TextStyle(fontFamily = Inter, fontSize = size.sp, lineHeight = line.sp, fontWeight = weight)
 
-/** One type scale for the whole app, all in Inter. */
-private val AppTypography = Typography().run {
-    copy(
-        headlineMedium = TextStyle(fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold),
-        titleLarge = TextStyle(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold),
-        titleMedium = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
-        bodyLarge = TextStyle(fontSize = 15.sp, lineHeight = 22.sp),
-        bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
-        bodySmall = TextStyle(fontSize = 13.sp, lineHeight = 18.sp),
-        labelLarge = TextStyle(fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium),
-        labelMedium = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
-    )
-}.run {
-    Typography(
-        displayLarge = displayLarge.inter(), displayMedium = displayMedium.inter(), displaySmall = displaySmall.inter(),
-        headlineLarge = headlineLarge.inter(), headlineMedium = headlineMedium.inter(), headlineSmall = headlineSmall.inter(),
-        titleLarge = titleLarge.inter(), titleMedium = titleMedium.inter(), titleSmall = titleSmall.inter(),
-        bodyLarge = bodyLarge.inter(), bodyMedium = bodyMedium.inter(), bodySmall = bodySmall.inter(),
-        labelLarge = labelLarge.inter(), labelMedium = labelMedium.inter(), labelSmall = labelSmall.inter(),
-    )
-}
+/** Bigger, readable type scale, all in Inter. */
+private val AppTypography = Typography(
+    displayLarge = style(40, 46, FontWeight.Bold),
+    displayMedium = style(34, 40, FontWeight.Bold),
+    displaySmall = style(30, 36, FontWeight.Bold),
+    headlineLarge = style(30, 36, FontWeight.Bold),
+    headlineMedium = style(26, 32, FontWeight.Bold),
+    headlineSmall = style(24, 30, FontWeight.SemiBold),
+    titleLarge = style(22, 28, FontWeight.SemiBold),
+    titleMedium = style(16, 22, FontWeight.SemiBold),
+    titleSmall = style(17, 22, FontWeight.SemiBold),
+    bodyLarge = style(16, 24),
+    bodyMedium = style(15, 22),
+    bodySmall = style(13, 18),
+    labelLarge = style(15, 20, FontWeight.Medium),
+    labelMedium = style(13, 18, FontWeight.Medium),
+    labelSmall = style(12, 16, FontWeight.Medium),
+)
 
 @Composable
 fun AnymeXTheme(mode: ThemeMode, content: @Composable () -> Unit) {
     val colors = when (mode) {
         ThemeMode.Light -> LightColors
         ThemeMode.Amoled -> AmoledColors
-        ThemeMode.System -> if (isSystemInDarkTheme()) AmoledColors else LightColors
+        ThemeMode.System -> if (isSystemInDarkTheme()) DarkColors else LightColors
     }
     MaterialTheme(colorScheme = colors, typography = AppTypography, content = content)
 }

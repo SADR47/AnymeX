@@ -1,5 +1,7 @@
 package com.anymex.app.ui.screens
 
+import com.anymex.app.ui.LocalBarPadding
+
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -154,7 +156,7 @@ fun FriendsScreen(app: AnymeXApp, onOpen: (MediaType, Long) -> Unit, onFriend: (
         }
 
         if (query.isNotBlank()) {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = Dimens.gapS)) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = Dimens.gapS, bottom = LocalBarPadding.current + Dimens.gapS)) {
                 if (isMalUsername(query)) {
                     item {
                         val name = query.trim()
@@ -209,7 +211,7 @@ fun FriendsScreen(app: AnymeXApp, onOpen: (MediaType, Long) -> Unit, onFriend: (
                     textAlign = TextAlign.Center,
                 )
             }
-        } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Dimens.section)) {
+        } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBarPadding.current + Dimens.section)) {
             item {
                 LazyRow(
                     contentPadding = PaddingValues(start = Dimens.screen, end = Dimens.screen, top = Dimens.gapL),
@@ -348,7 +350,7 @@ fun FriendScreen(app: AnymeXApp, id: String, onBack: () -> Unit, onOpen: (MediaT
                 )
             }
         }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Dimens.section)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBarPadding.current + Dimens.section)) {
             when {
                 error != null -> item {
                     Text(error!!, Modifier.padding(Dimens.screen), color = MaterialTheme.colorScheme.error)
@@ -400,7 +402,7 @@ fun RecommendDialog(app: AnymeXApp, title: String, onDismiss: () -> Unit) {
         confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
         title = { Text("Recommend to…") },
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         text = {
             LazyColumn {
                 items(friends, key = { it.id }) { p ->

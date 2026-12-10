@@ -1,5 +1,7 @@
 package com.anymex.app.ui.screens
 
+import com.anymex.app.ui.appBackground
+
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -31,7 +33,7 @@ fun LoginScreen(auth: MalAuth) {
     val scope = rememberCoroutineScope()
     val error by auth.error.collectAsStateWithLifecycle()
 
-    Surface(Modifier.fillMaxSize()) {
+    Surface(Modifier.fillMaxSize().appBackground(), color = androidx.compose.ui.graphics.Color.Transparent) {
         Column(
             Modifier.fillMaxSize().safeDrawingPadding().padding(32.dp),
             verticalArrangement = Arrangement.Center,
@@ -52,6 +54,7 @@ fun LoginScreen(auth: MalAuth) {
                     scope.launch { CustomTabsIntent.Builder().build().launchUrl(context, auth.loginUri()) }
                 },
                 enabled = auth.isConfigured,
+                accent = true,
                 modifier = Modifier.fillMaxWidth(),
             )
 

@@ -1,5 +1,9 @@
 package com.anymex.app.ui.screens
 
+import com.anymex.app.ui.AnimatedCount
+import com.anymex.app.ui.LocalBarPadding
+import com.anymex.app.ui.glass
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -99,25 +103,24 @@ fun YouScreen(app: AnymeXApp, onOpen: (MediaType, Long) -> Unit, onSettings: () 
         ) {
             ProfileBlock(me?.name ?: "You", me?.picture, me?.joinedAt?.take(4)?.let { "On MyAnimeList since $it" })
         }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Dimens.section)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBarPadding.current + Dimens.section)) {
             item {
                 Row(
                     Modifier.padding(start = Dimens.screen, end = Dimens.screen, top = Dimens.gapL),
                     horizontalArrangement = Arrangement.spacedBy(Dimens.gapS),
                 ) {
-                    StatTile(stats?.episodes?.toString() ?: "–", "episodes", Modifier.weight(1f))
-                    StatTile(stats?.days?.let { String.format(Locale.US, "%.1f", it) } ?: "–", "days", Modifier.weight(1f))
-                    StatTile(stats?.meanScore?.takeIf { it > 0 }?.let { String.format(Locale.US, "%.2f", it) } ?: "–", "mean score", Modifier.weight(1f))
+                    StatTile(stats?.episodes?.toFloat(), { "${it.toInt()}" }, "episodes", Modifier.weight(1f))
+                    StatTile(stats?.days?.toFloat(), { String.format(Locale.US, "%.1f", it) }, "days", Modifier.weight(1f))
+                    StatTile(stats?.meanScore?.toFloat()?.takeIf { it > 0 }, { String.format(Locale.US, "%.2f", it) }, "mean score", Modifier.weight(1f))
                 }
             }
             item {
                 Column {
                     SectionHeader("This year")
-                    Text(
-                        "$finishedYear finished · $inProgress in progress",
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(horizontal = Dimens.screen),
-                    )
+                    Row(Modifier.padding(horizontal = Dimens.screen), horizontalArrangement = Arrangement.spacedBy(Dimens.gapS)) {
+                        StatTile(finishedYear.toFloat(), { "${it.toInt()}" }, "finished", Modifier.weight(1f))
+                        StatTile(inProgress.toFloat(), { "${it.toInt()}" }, "in progress", Modifier.weight(1f))
+                    }
                 }
             }
             if (topRated.isNotEmpty()) {
@@ -135,12 +138,13 @@ fun YouScreen(app: AnymeXApp, onOpen: (MediaType, Long) -> Unit, onSettings: () 
 }
 
 @Composable
-private fun StatTile(value: String, label: String, modifier: Modifier) {
+private fun StatTile(value: Float?, format: (Float) -> String, label: String, modifier: Modifier) {
     Column(
-        modifier.card().padding(vertical = Dimens.gapM),
+        modifier.glass(RoundedCornerShape(Dimens.cardRadius)).padding(vertical = Dimens.gapL, horizontal = Dimens.gapS),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        val style = MaterialTheme.typography.headlineSmall
+        if (value == null) Text("–", style = style) else AnimatedCount(value, format, style)
         Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

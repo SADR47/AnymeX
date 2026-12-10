@@ -1,5 +1,17 @@
 package com.anymex.app.ui.screens
 
+import com.anymex.app.ui.Chip
+import com.anymex.app.ui.PlusButton
+import com.anymex.app.ui.RollingNumber
+import com.anymex.app.ui.squish
+import com.anymex.app.ui.stagger
+import com.anymex.app.ui.rememberStagger
+import com.anymex.app.ui.LocalBarPadding
+import com.anymex.app.ui.glass
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.lazy.itemsIndexed
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -228,29 +240,15 @@ fun LibraryScreen(
             AnimatedVisibility(searching, enter = expandVertically(Motion.spec()), exit = shrinkVertically(Motion.spec())) {
                 SearchField(query, { query = it }, "Search your list")
             }
-            ScrollableTabRow(
-                selectedTabIndex = pager.currentPage,
-                containerColor = Color.Transparent,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                edgePadding = 8.dp,
-                divider = { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) },
-                indicator = { tabs ->
-                    if (pager.currentPage < tabs.size) {
-                        TabRowDefaults.PrimaryIndicator(
-                            Modifier.tabIndicatorOffset(tabs[pager.currentPage]),
-                            width = 28.dp,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                },
+            LazyRow(
+                contentPadding = PaddingValues(start = Dimens.screen, end = Dimens.screen, bottom = Dimens.gapM),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.gapS),
             ) {
-                ListFilter.entries.forEachIndexed { i, f ->
-                    Tab(
+                itemsIndexed(ListFilter.entries) { i, f ->
+                    Chip(
+                        f.label(current),
                         selected = pager.currentPage == i,
                         onClick = { scope.launch { pager.animateScrollToPage(i, animationSpec = Motion.spec()) } },
-                        text = { Text(f.label(current), style = MaterialTheme.typography.labelLarge) },
-                        selectedContentColor = MaterialTheme.colorScheme.onSurface,
-                        unselectedContentColor = MaterialTheme.colorScheme.outline,
                     )
                 }
             }
@@ -268,6 +266,7 @@ fun LibraryScreen(
                 .collectAsStateWithLifecycle(null)
             PullToRefreshBox(isRefreshing = syncing, onRefresh = { library.sync() }, modifier = Modifier.fillMaxSize()) {
                 val raw = entries
+                val stg = rememberStagger(raw == null)
                 val list = raw?.let { l ->
                     l.filter { (!airingOnly || it.airing) && (query.isBlank() || it.title.contains(query.trim(), ignoreCase = true)) }
                         .sortedBy(sort)
@@ -275,7 +274,11 @@ fun LibraryScreen(
                 when {
                     raw == null || list == null || (raw.isEmpty() && !hasSynced) -> LazyColumn(Modifier.fillMaxSize()) { item { SkeletonRows() } }
                     raw.isEmpty() -> EmptyState(filter.label(shownType), onSearch)
-                    else -> LazyColumn(Modifier.fillMaxSize()) {
+                    else -> LazyColumn(
+                        Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = LocalBarPadding.current + Dimens.gapM),
+                        verticalArrangement = Arrangement.spacedBy(Dimens.gapM),
+                    ) {
                         item {
                             val count = "${list.size} ${if (list.size == 1) "entry" else "entries"}"
                             Text(
@@ -283,7 +286,7 @@ fun LibraryScreen(
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.outline,
                                 textAlign = TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
                             )
                         }
                         if (list.isEmpty()) {
@@ -297,7 +300,7 @@ fun LibraryScreen(
                                 )
                             }
                         }
-                        items(list, key = { it.malId }) { e ->
+                        itemsIndexed(list, key = { _, it -> it.malId }) { i, e ->
                             EntryRow(
                                 e = e,
                                 type = shownType,
@@ -306,11 +309,8 @@ fun LibraryScreen(
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     quick = e
                                 },
-                                onPlus = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    scope.launch { library.increment(shownType, e.malId) }
-                                },
-                                modifier = Modifier.animateItem(),
+                                onPlus = { scope.launch { library.increment(shownType, e.malId) } },
+                                modifier = Modifier.animateItem().stagger(stg, i),
                             )
                         }
                     }
@@ -327,8 +327,8 @@ private fun Notice(text: String) {
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .padding(horizontal = Dimens.screen, vertical = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.screen, vertical = 4.dp)
+            .glass(RoundedCornerShape(50)).padding(horizontal = Dimens.gapL, vertical = 10.dp),
     )
 }
 
@@ -342,13 +342,14 @@ private fun EmptyState(tab: String, onSearch: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("Nothing in $tab yet", style = MaterialTheme.typography.titleMedium)
+                Icon(Icons.Filled.VideoLibrary, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(48.dp))
+                Text("Nothing in $tab yet", style = MaterialTheme.typography.titleLarge)
                 Text(
                     "Find something to add in Discover.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                PillButton("Discover", onClick = onSearch, filled = false)
+                PillButton("Find something in Discover", onClick = onSearch, accent = true, modifier = Modifier.padding(top = 8.dp))
             }
         }
     }
@@ -364,64 +365,59 @@ private fun EntryRow(
     onPlus: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier) {
-        Row(
-            Modifier.fillMaxWidth().height(Dimens.rowHeight)
-                .combinedClickable(onClick = onOpen, onLongClick = onLongPress),
-        ) {
-            Cover(
-                e.cover,
-                Modifier.padding(start = Dimens.screen, top = 8.dp, bottom = 8.dp).width(Dimens.coverWidth - 8.dp).fillMaxHeight()
-                    .sharedCover(type, e.malId),
+    val interaction = remember { MutableInteractionSource() }
+    val done = e.total > 0 && e.progress >= e.total
+    Row(
+        modifier.padding(horizontal = Dimens.screen).fillMaxWidth().height(Dimens.rowHeight)
+            .squish(interaction, 0.98f)
+            .clip(RoundedCornerShape(Dimens.cardRadius))
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.045f))
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                onLongClick = onLongPress,
+                onClick = onOpen,
             )
-            Column(Modifier.weight(1f).fillMaxHeight().padding(start = Dimens.gapM, top = 10.dp, bottom = 10.dp)) {
-                Text(e.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    listOfNotNull(
-                        e.meta.ifBlank { null },
-                        if (e.airing) (if (type == MediaType.Anime) "Airing" else "Publishing") else null,
-                    ).joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
+            .padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Cover(e.cover, Modifier.width(Dimens.coverWidth).fillMaxHeight().sharedCover(type, e.malId))
+        Column(Modifier.weight(1f).fillMaxHeight().padding(start = Dimens.gapM, top = 2.dp, bottom = 2.dp)) {
+            Text(e.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                listOfNotNull(
+                    e.meta.ifBlank { null },
+                    if (e.airing) (if (type == MediaType.Anime) "Airing" else "Publishing") else null,
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+            Spacer(Modifier.weight(1f))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val label = MaterialTheme.typography.labelLarge
+                val grey = MaterialTheme.colorScheme.onSurfaceVariant
+                Text(if (type == MediaType.Anime) "Ep " else "Ch ", style = label, color = grey)
+                RollingNumber(e.progress, label.copy(fontWeight = FontWeight.Bold))
+                Text(" / ${if (e.total > 0) e.total else "?"}", style = label, color = grey)
                 Spacer(Modifier.weight(1f))
-                ProgressBar(if (e.total > 0) e.progress / e.total.toFloat() else 0f)
-                Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    AnimatedContent(
-                        targetState = e.progress,
-                        transitionSpec = {
-                            (slideInVertically(Motion.spec()) { it } + fadeIn(Motion.spec())) togetherWith
-                                (slideOutVertically(Motion.spec()) { -it } + fadeOut(Motion.spec()))
-                        },
-                        label = "progress",
-                    ) { p ->
-                        Text("$p", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
-                    }
-                    Text(
-                        " / ${if (e.total > 0) e.total else "?"} ${type.unit()}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.weight(1f))
-                    if (e.score > 0) {
-                        Icon(Icons.Filled.Star, contentDescription = "Score", modifier = Modifier.size(14.dp))
-                        Text(" ${e.score}", style = MaterialTheme.typography.labelMedium)
-                    }
+                if (e.score > 0) {
+                    Icon(Icons.Filled.Star, contentDescription = "Score", tint = Color(0xFFFFC857), modifier = Modifier.size(16.dp))
+                    Text(" ${e.score}", style = MaterialTheme.typography.labelLarge)
                 }
             }
-            Box(Modifier.fillMaxHeight().padding(horizontal = Dimens.gapM), contentAlignment = Alignment.Center) {
-                RoundIconButton(
-                    Icons.Filled.Add, "Add one ${type.unit()}", onPlus,
-                    enabled = e.total == 0 || e.progress < e.total,
-                    accent = true,
-                )
-            }
+            ProgressBar(if (e.total > 0) e.progress / e.total.toFloat() else 0f, Modifier.padding(top = 8.dp))
         }
+        PlusButton(
+            "Add one ${type.unit()}", onPlus,
+            modifier = Modifier.padding(start = Dimens.gapM),
+            enabled = !done,
+            completes = e.total > 0 && e.progress + 1 >= e.total,
+            done = done,
+        )
     }
 }
-
 /** Long-press: change progress, status and score without opening the editor. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -437,11 +433,11 @@ private fun QuickSheet(
     var score by remember { mutableStateOf(e.score) }
     val max = if (e.total > 0) e.total else Int.MAX_VALUE
     val chipColors = FilterChipDefaults.filterChipColors(
-        selectedContainerColor = MaterialTheme.colorScheme.onSurface,
-        selectedLabelColor = MaterialTheme.colorScheme.surface,
+        selectedContainerColor = MaterialTheme.colorScheme.primary,
+        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
     )
 
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.screen).navigationBarsPadding().padding(bottom = Dimens.gapL)) {
             Text(e.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
 
@@ -455,10 +451,16 @@ private fun QuickSheet(
                     textAlign = TextAlign.Center,
                     modifier = Modifier.width(96.dp),
                 )
-                RoundIconButton(Icons.Filled.Add, "One more", {
-                    progress = (progress + 1).coerceAtMost(max)
-                    if (e.total > 0 && progress >= e.total) status = "completed"
-                }, enabled = progress < max)
+                PlusButton(
+                    "One more", {
+                        progress = (progress + 1).coerceAtMost(max)
+                        if (e.total > 0 && progress >= e.total) status = "completed"
+                    },
+                    enabled = progress < max,
+                    completes = e.total > 0 && progress + 1 >= e.total,
+                    done = e.total > 0 && progress >= e.total,
+                    size = 52.dp,
+                )
             }
 
             SectionHeader("Status", inset = false)

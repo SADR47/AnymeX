@@ -1,5 +1,12 @@
 package com.anymex.app.ui.screens
 
+import com.anymex.app.ui.BookmarkButton
+import com.anymex.app.ui.LocalBarPadding
+import com.anymex.app.ui.glass
+import com.anymex.app.ui.stagger
+import com.anymex.app.ui.rememberStagger
+import androidx.compose.foundation.lazy.itemsIndexed
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
@@ -146,7 +153,11 @@ fun SearchScreen(app: AnymeXApp, onOpen: (MediaType, Long) -> Unit) {
             SearchField(query, { query = it }, "Search $noun, in English or Japanese")
         }
         AnimatedVisibility(state is SearchState.Loading, enter = fadeIn(), exit = fadeOut()) {
-            LinearProgressIndicator(Modifier.fillMaxWidth())
+            LinearProgressIndicator(
+                Modifier.fillMaxWidth().padding(horizontal = Dimens.screen).clip(RoundedCornerShape(50)),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+            )
         }
         Crossfade(
             targetState = state,
@@ -192,7 +203,7 @@ private fun Discover(
     onOpen: (MediaType, Long) -> Unit,
     onSwitch: () -> Unit,
 ) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Dimens.section)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBarPadding.current + Dimens.section)) {
         if (recent.isNotEmpty()) {
             item {
                 Column {
@@ -204,10 +215,9 @@ private fun Discover(
                     ) {
                         recent.forEach { q ->
                             Row(
-                                Modifier.clip(RoundedCornerShape(50))
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                Modifier.glass(RoundedCornerShape(50))
                                     .clickable { onRecent(q) }
-                                    .padding(horizontal = Dimens.gapM, vertical = Dimens.gapS),
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Icon(
@@ -230,7 +240,7 @@ private fun Discover(
                         items(5) {
                             Box(
                                 Modifier.width(Dimens.posterLarge).aspectRatio(0.7f).clip(RoundedCornerShape(Dimens.coverRadius))
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)),
                             )
                         }
                     } else {
@@ -253,23 +263,7 @@ private fun Discover(
 @Composable
 private fun DiscoverCard(n: Node, type: MediaType, added: Boolean, onAdd: (Node) -> Unit, onOpen: (MediaType, Long) -> Unit) {
     Poster(n.cover, n.title, null, onClick = { onOpen(type, n.id) }, width = Dimens.posterLarge) {
-        Box(Modifier.align(Alignment.BottomEnd).padding(6.dp)) {
-            Crossfade(added, animationSpec = Motion.spec(Motion.EXIT), label = "added") { a ->
-                val c = MaterialTheme.colorScheme
-                Box(
-                    Modifier.size(32.dp).clip(CircleShape).background(if (a) c.surface else c.onSurface)
-                        .clickable(enabled = !a) { onAdd(n) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        if (a) Icons.Filled.Check else Icons.Filled.Add,
-                        contentDescription = if (a) "In your list" else "Add ${n.title} to Planned",
-                        tint = if (a) c.onSurface else c.surface,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-        }
+        BookmarkButton(added, "Add ${n.title} to Planned", { onAdd(n) }, Modifier.align(Alignment.BottomEnd).padding(8.dp))
     }
 }
 
@@ -293,15 +287,23 @@ private fun ResultList(
     onAdd: (Node) -> Unit,
     onOpen: (MediaType, Long) -> Unit,
 ) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Dimens.gapS)) {
-        items(items, key = { it.id }) { n ->
+    val stg = rememberStagger(items)
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(top = Dimens.gapS, bottom = LocalBarPadding.current + Dimens.gapS),
+        verticalArrangement = Arrangement.spacedBy(Dimens.gapM),
+    ) {
+        itemsIndexed(items, key = { _, it -> it.id }) { i, n ->
             val total = n.total(type)
-            Row(Modifier.fillMaxWidth().height(Dimens.rowHeight).clickable { onOpen(type, n.id) }) {
-                Cover(
-                    n.cover,
-                    Modifier.padding(start = Dimens.screen, top = 8.dp, bottom = 8.dp).width(Dimens.coverWidth - 8.dp).fillMaxHeight(),
-                )
-                Column(Modifier.weight(1f).fillMaxHeight().padding(start = Dimens.gapM, top = 10.dp, bottom = 10.dp)) {
+            Row(
+                Modifier.stagger(stg, i).padding(horizontal = Dimens.screen).fillMaxWidth().height(Dimens.rowHeight)
+                    .clip(RoundedCornerShape(Dimens.cardRadius))
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.045f))
+                    .clickable { onOpen(type, n.id) }.padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Cover(n.cover, Modifier.width(Dimens.coverWidth).fillMaxHeight())
+                Column(Modifier.weight(1f).fillMaxHeight().padding(start = Dimens.gapM, top = 2.dp, bottom = 2.dp)) {
                     Text(n.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     val facts = listOfNotNull(n.meta().takeIf { it.isNotBlank() }, if (total > 0) "$total ${type.unit()}" else null)
                     Text(
@@ -311,17 +313,7 @@ private fun ResultList(
                         modifier = Modifier.padding(top = 2.dp),
                     )
                 }
-                Box(Modifier.fillMaxHeight().padding(horizontal = Dimens.gapM), contentAlignment = Alignment.Center) {
-                    Crossfade(n.id in inList, animationSpec = Motion.spec(Motion.EXIT), label = "added") { added ->
-                        if (added) {
-                            Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
-                                Icon(Icons.Filled.Check, contentDescription = "In your list", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        } else {
-                            RoundIconButton(Icons.Filled.Add, "Add ${n.title} to Planned", { onAdd(n) }, accent = true)
-                        }
-                    }
-                }
+                BookmarkButton(n.id in inList, "Add ${n.title} to Planned", { onAdd(n) }, Modifier.padding(start = Dimens.gapM))
             }
         }
     }

@@ -91,5 +91,6 @@ dependencies {
     implementation(libs.androidx.core.splashscreen)
     implementation(libs.androidx.profileinstaller)
     implementation(libs.androidx.material.icons.extended)
+    implementation(libs.haze)
     debugImplementation(libs.androidx.ui.tooling)
 }
