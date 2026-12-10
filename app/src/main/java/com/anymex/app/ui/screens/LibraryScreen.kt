@@ -18,6 +18,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -123,7 +127,12 @@ fun LibraryScreen(
             } else {
                 LazyColumn(Modifier.fillMaxSize()) {
                     items(list.orEmpty(), key = { it.malId }) { e ->
-                        EntryRow(e, onClick = { onOpen(current, e.malId) })
+                        EntryRow(
+                            e,
+                            showPlusOne = filter != ListFilter.Completed,
+                            onClick = { onOpen(current, e.malId) },
+                            onPlusOne = { library.increment(current, e.malId) },
+                        )
                     }
                 }
             }
@@ -132,7 +141,8 @@ fun LibraryScreen(
 }
 
 @Composable
-private fun EntryRow(e: EntryEntity, onClick: () -> Unit) {
+private fun EntryRow(e: EntryEntity, showPlusOne: Boolean, onClick: () -> Unit, onPlusOne: () -> Unit) {
+    val haptics = LocalHapticFeedback.current
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -151,6 +161,16 @@ private fun EntryRow(e: EntryEntity, onClick: () -> Unit) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+        if (showPlusOne && (e.total == 0 || e.progress < e.total)) {
+            Spacer(Modifier.width(12.dp))
+            FilledTonalButton(
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onPlusOne()
+                },
+                contentPadding = PaddingValues(horizontal = 16.dp),
+            ) { Text("+1", style = MaterialTheme.typography.titleMedium) }
         }
     }
 }

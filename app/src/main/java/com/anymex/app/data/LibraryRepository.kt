@@ -5,6 +5,7 @@ import com.anymex.app.data.auth.NotLoggedInException
 import com.anymex.app.data.local.AppDatabase
 import com.anymex.app.data.local.EntryEntity
 import com.anymex.app.data.remote.ListItem
+import com.anymex.app.data.remote.HttpStatusException
 import com.anymex.app.data.remote.MalApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -28,6 +29,7 @@ class LibraryRepository(
     private val api: MalApi,
     private val authStore: AuthStore,
     private val scope: CoroutineScope,
+    private val schedulePush: () -> Unit,
 ) {
     private val _syncing = MutableStateFlow(false)
     val syncing: StateFlow<Boolean> = _syncing
@@ -42,9 +44,12 @@ class LibraryRepository(
     fun sync() {
         if (_syncing.value) return
         _syncing.value = true
+        schedulePush()
         scope.launch {
             try {
                 _error.value = null
+                // Push local edits first so the pull below doesn't bring back older values.
+                try { pushPending() } catch (_: IOException) { }
                 runCatching { api.me().name }.getOrNull()?.let { authStore.saveUsername(it) }
                 for (type in MediaType.entries) {
                     val items = api.myList(type).map { it.toEntity(type) }
@@ -58,6 +63,31 @@ class LibraryRepository(
                 _error.value = "Sync failed: ${e.message}"
             } finally {
                 _syncing.value = false
+            }
+        }
+    }
+
+    /** One tap: +1 locally right away, then push to MAL in the background. */
+    fun increment(type: MediaType, id: Long) {
+        scope.launch {
+            if (db.entries().increment(type.name, id)) schedulePush()
+        }
+    }
+
+    /** Push every pending edit. Throws IOException on network trouble so the worker retries. */
+    suspend fun pushPending() {
+        val dao = db.entries()
+        repeat(5) {
+            val rows = dao.pending()
+            if (rows.isEmpty()) return
+            for (e in rows) {
+                try {
+                    api.updateListStatus(MediaType.valueOf(e.type), e.malId, e.status, e.progress, e.score)
+                } catch (ex: HttpStatusException) {
+                    // 5xx/429: try again later. Other 4xx: MAL rejected it; drop the edit, next sync corrects the row.
+                    if (ex.code >= 500 || ex.code == 429) throw ex
+                }
+                dao.markSynced(e.type, e.malId, e.progress, e.status, e.score)
             }
         }
     }

@@ -8,6 +8,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -69,24 +70,42 @@ class MalApi(
         return out
     }
 
-    private suspend fun get(url: String): String = withContext(Dispatchers.IO) {
+    /** Write one entry's status/progress/score to the user's MAL list. */
+    suspend fun updateListStatus(type: MediaType, id: Long, status: String, progress: Int, score: Int) {
+        val (path, field) = when (type) {
+            MediaType.Anime -> "anime" to "num_watched_episodes"
+            MediaType.Manga -> "manga" to "num_chapters_read"
+        }
+        val body = FormBody.Builder()
+            .add("status", status)
+            .add(field, progress.toString())
+            .add("score", score.toString())
+            .build()
+        execute { it.url("$BASE/$path/$id/my_list_status").patch(body) }
+    }
+
+    private suspend fun get(url: String): String = execute { it.url(url) }
+
+    private suspend fun execute(build: (Request.Builder) -> Request.Builder): String = withContext(Dispatchers.IO) {
         val token = auth.accessToken() ?: throw NotLoggedInException()
-        var resp = call(url, token)
+        var resp = call(build, token)
         if (resp.code == 401) {
             resp.close()
             val fresh = auth.refresh(token) ?: throw NotLoggedInException()
-            resp = call(url, fresh)
+            resp = call(build, fresh)
         }
         resp.use {
-            if (!it.isSuccessful) throw IOException("MyAnimeList error ${it.code}")
+            if (!it.isSuccessful) throw HttpStatusException(it.code)
             it.body!!.string()
         }
     }
 
-    private fun call(url: String, token: String): Response =
-        http.newCall(Request.Builder().url(url).header("Authorization", "Bearer $token").build()).execute()
+    private fun call(build: (Request.Builder) -> Request.Builder, token: String): Response =
+        http.newCall(build(Request.Builder()).header("Authorization", "Bearer $token").build()).execute()
 
     companion object {
         private const val BASE = "https://api.myanimelist.net/v2"
     }
 }
+
+class HttpStatusException(val code: Int) : IOException("MyAnimeList error $code")

@@ -10,6 +10,7 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
+import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
 /** One row of the user's MAL list. [type] is MediaType.name. */
@@ -43,6 +44,38 @@ interface EntryDao {
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAll(items: List<EntryEntity>)
+
+    @Query("SELECT * FROM entries WHERE type = :type AND malId = :id")
+    suspend fun get(type: String, id: Long): EntryEntity?
+
+    @Update
+    suspend fun update(e: EntryEntity)
+
+    @Query("SELECT * FROM entries WHERE pendingSync = 1")
+    suspend fun pending(): List<EntryEntity>
+
+    /** Clear the pending flag only if the row still holds what was pushed (no newer tap). */
+    @Query("UPDATE entries SET pendingSync = 0 WHERE type = :type AND malId = :id AND progress = :progress AND status = :status AND score = :score")
+    suspend fun markSynced(type: String, id: Long, progress: Int, status: String, score: Int)
+
+    /**
+     * +1 episode/chapter, saved locally and flagged for push. A planned entry becomes
+     * watching/reading; reaching the last episode/chapter marks it completed.
+     */
+    @Transaction
+    suspend fun increment(type: String, id: Long): Boolean {
+        val e = get(type, id) ?: return false
+        if (e.total > 0 && e.progress >= e.total) return false
+        val p = e.progress + 1
+        val active = if (type == "Anime") "watching" else "reading"
+        val status = when {
+            e.total > 0 && p >= e.total -> "completed"
+            e.status.startsWith("plan_to") -> active
+            else -> e.status
+        }
+        update(e.copy(progress = p, status = status, pendingSync = true))
+        return true
+    }
 
     @Query("DELETE FROM entries")
     suspend fun clear()
