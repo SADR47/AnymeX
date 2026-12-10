@@ -279,13 +279,13 @@ private fun DiscoverCard(n: Node, type: MediaType, added: Boolean, onAdd: (Node)
                     if (a) {
                         Box(
                             Modifier.size(36.dp).clip(RoundedCornerShape(50))
-                                .background(MaterialTheme.colorScheme.primary),
+                                .background(Color.White),
                             contentAlignment = Alignment.Center,
-                        ) { Icon(Icons.Filled.Check, "In your list", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(20.dp)) }
+                        ) { Icon(Icons.Filled.Check, "In your list", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)) }
                     } else {
                         Box(
                             Modifier.size(36.dp).clip(RoundedCornerShape(50))
-                                .background(Color.Black.copy(alpha = 0.6f)).clickable { onAdd(n) },
+                                .background(MaterialTheme.colorScheme.primary).clickable { onAdd(n) },
                             contentAlignment = Alignment.Center,
                         ) { Icon(Icons.Filled.Add, "Add ${n.title} to Planned", tint = Color.White, modifier = Modifier.size(20.dp)) }
                     }

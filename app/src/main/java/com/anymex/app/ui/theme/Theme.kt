@@ -27,7 +27,7 @@ private val LightColors = lightColorScheme(
     surface = Color.White,
     onSurface = Color(0xFF16161A),
     surfaceVariant = Color(0xFFE4E2EC),
-    onSurfaceVariant = Color(0xFF6A6878),
+    onSurfaceVariant = Color(0xFF55535F),
     surfaceContainerLowest = Color.White,
     surfaceContainerLow = Color(0xFFF7F6FB),
     surfaceContainer = Color(0xFFF2F1F7),
@@ -54,7 +54,7 @@ private val AmoledColors = darkColorScheme(
     surface = Color.Black,
     onSurface = Color(0xFFE8E6EE),
     surfaceVariant = Color(0xFF26262C),
-    onSurfaceVariant = Color(0xFF8A8A92),
+    onSurfaceVariant = Color(0xFFB0B0BA),
     surfaceContainerLowest = Color.Black,
     surfaceContainerLow = Color(0xFF08080A),
     surfaceContainer = Color(0xFF0D0D10),
@@ -74,13 +74,13 @@ private val AmoledColors = darkColorScheme(
 /** One type scale for the whole app. */
 private val AppTypography = Typography().run {
     copy(
-        titleLarge = TextStyle(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Medium),
-        titleMedium = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium),
-        bodyLarge = TextStyle(fontSize = 15.sp, lineHeight = 22.sp),
-        bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
-        bodySmall = TextStyle(fontSize = 13.sp, lineHeight = 18.sp),
-        labelLarge = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
-        labelMedium = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
+        titleLarge = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Medium),
+        titleMedium = TextStyle(fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.Medium),
+        bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 23.sp),
+        bodyMedium = TextStyle(fontSize = 15.sp, lineHeight = 22.sp),
+        bodySmall = TextStyle(fontSize = 14.sp, lineHeight = 19.sp),
+        labelLarge = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
+        labelMedium = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium),
     )
 }
 

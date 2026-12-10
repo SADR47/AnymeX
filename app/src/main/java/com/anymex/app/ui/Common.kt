@@ -102,10 +102,14 @@ object Motion {
 val LocalSharedScope = staticCompositionLocalOf<SharedTransitionScope?> { null }
 val LocalNavScope = staticCompositionLocalOf<AnimatedVisibilityScope?> { null }
 
+private const val SHARED_COVERS = false
+
 /** The cover flies between list, search and title page. */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun Modifier.sharedCover(type: MediaType, id: Long): Modifier {
+    // Disabled: flying covers looked messy (they also jumped between tabs). Screens slide instead.
+    if (!SHARED_COVERS) return this
     val shared = LocalSharedScope.current ?: return this
     val anim = LocalNavScope.current ?: return this
     return with(shared) {

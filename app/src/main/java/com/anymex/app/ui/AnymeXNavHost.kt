@@ -4,12 +4,16 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,6 +32,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -78,8 +83,15 @@ fun AnymeXRoot(app: AnymeXApp) {
 
 @Composable
 private fun AnimatedVisibilityScope.Scoped(content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalNavScope provides this, content = content)
+    // Every page is opaque, so a sliding page fully covers the one under it.
+    CompositionLocalProvider(LocalNavScope provides this) {
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { content() }
+    }
 }
+
+private val slide = tween<IntOffset>(300, easing = Motion.easing)
+private val tabRoutes = setOf(Routes.LIBRARY, Routes.SEARCH, Routes.SETTINGS)
+private fun bothTabs(a: String?, b: String?) = a in tabRoutes && b in tabRoutes
 
 private val typeArgs = listOf(
     navArgument("type") { type = NavType.StringType },
@@ -105,16 +117,33 @@ fun AnymeXNavHost(app: AnymeXApp, nav: NavHostController = rememberNavController
                 NavHost(
                     navController = nav,
                     startDestination = Routes.LIBRARY,
-                    enterTransition = { fadeIn(Motion.spec()) + slideInHorizontally(Motion.spec()) { it / 8 } },
-                    exitTransition = { fadeOut(Motion.spec(Motion.EXIT)) },
-                    popEnterTransition = { fadeIn(Motion.spec()) },
-                    popExitTransition = { fadeOut(Motion.spec(Motion.EXIT)) + slideOutHorizontally(Motion.spec()) { it / 8 } },
+                    // Tabs switch instantly. Pages slide in from the right over the old one (no fades, no black flash).
+                    enterTransition = {
+                        if (bothTabs(initialState.destination.route, targetState.destination.route)) EnterTransition.None
+                        else slideInHorizontally(slide) { it }
+                    },
+                    exitTransition = {
+                        val to = targetState.destination.route
+                        when {
+                            bothTabs(initialState.destination.route, to) -> ExitTransition.None
+                            to == Routes.EDIT -> ExitTransition.KeepUntilTransitionsFinished
+                            else -> slideOutHorizontally(slide) { -it / 4 }
+                        }
+                    },
+                    popEnterTransition = {
+                        val from = initialState.destination.route
+                        when {
+                            bothTabs(from, targetState.destination.route) -> EnterTransition.None
+                            from == Routes.EDIT -> EnterTransition.None
+                            else -> slideInHorizontally(slide) { -it / 4 }
+                        }
+                    },
+                    popExitTransition = {
+                        if (bothTabs(initialState.destination.route, targetState.destination.route)) ExitTransition.None
+                        else slideOutHorizontally(slide) { it }
+                    },
                 ) {
-                    composable(
-                        Routes.LIBRARY,
-                        enterTransition = { fadeIn(Motion.spec()) },
-                        popEnterTransition = { fadeIn(Motion.spec()) },
-                    ) {
+                    composable(Routes.LIBRARY) {
                         Scoped {
                             LibraryScreen(
                                 app,
@@ -124,18 +153,10 @@ fun AnymeXNavHost(app: AnymeXApp, nav: NavHostController = rememberNavController
                             )
                         }
                     }
-                    composable(
-                        Routes.SEARCH,
-                        enterTransition = { fadeIn(Motion.spec()) },
-                        popEnterTransition = { fadeIn(Motion.spec()) },
-                    ) {
+                    composable(Routes.SEARCH) {
                         Scoped { SearchScreen(app, onOpen = { t, id -> nav.navigate(Routes.details(t, id)) }) }
                     }
-                    composable(
-                        Routes.SETTINGS,
-                        enterTransition = { fadeIn(Motion.spec()) },
-                        popEnterTransition = { fadeIn(Motion.spec()) },
-                    ) { Scoped { SettingsScreen(app) } }
+                    composable(Routes.SETTINGS) { Scoped { SettingsScreen(app) } }
                     composable(Routes.DETAILS, arguments = typeArgs) { e ->
                         val type = MediaType.valueOf(e.arguments?.getString("type") ?: MediaType.Anime.name)
                         val id = e.arguments?.getLong("id") ?: 0L
@@ -151,10 +172,10 @@ fun AnymeXNavHost(app: AnymeXApp, nav: NavHostController = rememberNavController
                         Routes.EDIT,
                         arguments = typeArgs,
                         // The editor slides up as a full page and slides back down.
-                        enterTransition = { slideInVertically(Motion.spec()) { it } + fadeIn(Motion.spec(Motion.EXIT)) },
-                        exitTransition = { fadeOut(Motion.spec(Motion.EXIT)) },
-                        popEnterTransition = { fadeIn(Motion.spec()) },
-                        popExitTransition = { slideOutVertically(Motion.spec()) { it } + fadeOut(Motion.spec(Motion.EXIT)) },
+                        enterTransition = { slideInVertically(slide) { it } },
+                        exitTransition = { ExitTransition.None },
+                        popEnterTransition = { EnterTransition.None },
+                        popExitTransition = { slideOutVertically(slide) { it } },
                     ) { e ->
                         val type = MediaType.valueOf(e.arguments?.getString("type") ?: MediaType.Anime.name)
                         val id = e.arguments?.getLong("id") ?: 0L
