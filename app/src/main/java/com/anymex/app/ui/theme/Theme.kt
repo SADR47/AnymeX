@@ -8,6 +8,11 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
+import com.anymex.app.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.anymex.app.data.ThemeMode
@@ -78,7 +83,14 @@ private val AmoledColors = darkColorScheme(
     scrim = Color.Black,
 )
 
-/** One type scale for the whole app. */
+(ExperimentalTextApi::class)
+private fun inter(w: Int) = Font(R.font.inter, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
+
+private val Inter = FontFamily(inter(400), inter(500), inter(600), inter(700))
+
+private fun TextStyle.inter() = copy(fontFamily = Inter)
+
+/** One type scale for the whole app, all in Inter. */
 private val AppTypography = Typography().run {
     copy(
         headlineMedium = TextStyle(fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold),
@@ -89,6 +101,14 @@ private val AppTypography = Typography().run {
         bodySmall = TextStyle(fontSize = 14.sp, lineHeight = 19.sp),
         labelLarge = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
         labelMedium = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium),
+    )
+}.run {
+    Typography(
+        displayLarge = displayLarge.inter(), displayMedium = displayMedium.inter(), displaySmall = displaySmall.inter(),
+        headlineLarge = headlineLarge.inter(), headlineMedium = headlineMedium.inter(), headlineSmall = headlineSmall.inter(),
+        titleLarge = titleLarge.inter(), titleMedium = titleMedium.inter(), titleSmall = titleSmall.inter(),
+        bodyLarge = bodyLarge.inter(), bodyMedium = bodyMedium.inter(), bodySmall = bodySmall.inter(),
+        labelLarge = labelLarge.inter(), labelMedium = labelMedium.inter(), labelSmall = labelSmall.inter(),
     )
 }
 

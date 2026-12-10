@@ -37,6 +37,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -80,7 +82,7 @@ private fun ThemeMode.label() = when (this) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(app: AnymeXApp) {
+fun SettingsScreen(app: AnymeXApp, onBack: () -> Unit) {
     val settings = app.settings
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -98,10 +100,14 @@ fun SettingsScreen(app: AnymeXApp) {
             Row(
                 Modifier.fillMaxWidth().height(Dimens.header).padding(horizontal = Dimens.screen),
                 verticalAlignment = Alignment.CenterVertically,
-            ) { Text("Settings", style = MaterialTheme.typography.titleLarge) }
+            ) {
+                IconButton(onClick = onBack, modifier = Modifier.padding(end = 4.dp)) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                }
+                Text("Settings", style = MaterialTheme.typography.titleLarge)
+            }
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Dimens.screen)) {
-            ProfileCard(profile, username)
 
             Group("Appearance") {
                 SettingRow(Icons.Filled.Palette, "Theme", theme.label()) { sheet = Sheet.Theme }
@@ -207,49 +213,6 @@ fun SettingsScreen(app: AnymeXApp) {
     }
 }
 
-@Composable
-private fun ProfileCard(profile: Me?, username: String?) {
-    Column(
-        Modifier.fillMaxWidth().padding(top = 16.dp).clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(20.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(56.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (profile?.picture != null) {
-                    AsyncImage(profile.picture, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                } else {
-                    Icon(Icons.Filled.Person, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                }
-            }
-            Column(Modifier.padding(start = 16.dp)) {
-                Text(
-                    profile?.name ?: username ?: "MyAnimeList",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                )
-                Text("MyAnimeList account", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        val s = profile?.stats
-        if (s != null) {
-            Row(Modifier.fillMaxWidth().padding(top = 20.dp)) {
-                Stat("${s.completed}", "completed", Modifier.weight(1f))
-                Stat("${s.episodes}", "episodes", Modifier.weight(1f))
-                Stat(String.format(Locale.US, "%.1f", s.days), "days", Modifier.weight(1f))
-            }
-        }
-    }
-}
-
-@Composable
-private fun Stat(value: String, label: String, modifier: Modifier) {
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.primary)
-        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
 
 @Composable
 private fun Group(title: String, content: @Composable () -> Unit) {

@@ -193,7 +193,7 @@ fun AnymeXNavHost(app: AnymeXApp, nav: NavHostController = rememberNavController
                     composable(Routes.SEARCH) {
                         Scoped { SearchScreen(app, onOpen = { t, id -> nav.navigate(Routes.details(t, id)) }) }
                     }
-                    composable(Routes.SETTINGS) { Scoped { SettingsScreen(app) } }
+                    composable(Routes.SETTINGS) { Scoped { SettingsScreen(app, onBack = { nav.popBackStack() }) } }
                     composable(Routes.DETAILS, arguments = typeArgs) { e ->
                         val type = MediaType.valueOf(e.arguments?.getString("type") ?: MediaType.Anime.name)
                         val id = e.arguments?.getLong("id") ?: 0L
