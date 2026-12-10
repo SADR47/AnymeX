@@ -59,15 +59,14 @@ private val AmoledColors = DarkColors.copy(
 fun AnymeXTheme(mode: ThemeMode, content: @Composable () -> Unit) {
     val colors = when (mode) {
         ThemeMode.Light -> LightColors
-        ThemeMode.Dark -> DarkColors
         ThemeMode.Amoled -> AmoledColors
-        ThemeMode.System -> if (isSystemInDarkTheme()) DarkColors else LightColors
+        ThemeMode.System -> if (isSystemInDarkTheme()) AmoledColors else LightColors
     }
     MaterialTheme(colorScheme = colors, typography = Typography(), content = content)
 }
 
 fun ThemeMode.isDark(systemDark: Boolean): Boolean = when (this) {
     ThemeMode.Light -> false
-    ThemeMode.Dark, ThemeMode.Amoled -> true
+    ThemeMode.Amoled -> true
     ThemeMode.System -> systemDark
 }

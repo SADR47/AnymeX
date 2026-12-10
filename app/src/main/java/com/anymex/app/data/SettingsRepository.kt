@@ -7,7 +7,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-enum class ThemeMode { System, Light, Dark, Amoled }
+enum class ThemeMode { System, Light, Amoled }
 enum class MediaType { Anime, Manga }
 
 private val Context.dataStore by preferencesDataStore(name = "settings")
