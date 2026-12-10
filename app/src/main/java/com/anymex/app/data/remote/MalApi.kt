@@ -91,7 +91,19 @@ data class ListStatus(
 )
 
 @Serializable
-data class Me(val name: String)
+data class Me(
+    val name: String,
+    val picture: String? = null,
+    @SerialName("anime_statistics") val stats: AnimeStats? = null,
+)
+
+@Serializable
+data class AnimeStats(
+    @SerialName("num_items_completed") val completed: Int = 0,
+    @SerialName("num_episodes") val episodes: Int = 0,
+    @SerialName("num_days") val days: Double = 0.0,
+    @SerialName("mean_score") val meanScore: Double = 0.0,
+)
 
 @Serializable
 private data class SearchPage(val data: List<SearchItem> = emptyList())
@@ -106,7 +118,19 @@ class MalApi(
     private val auth: MalAuth,
     private val json: Json,
 ) {
-    suspend fun me(): Me = json.decodeFromString(get("$BASE/users/@me"))
+    suspend fun me(): Me = json.decodeFromString(get("$BASE/users/@me?fields=anime_statistics"))
+
+    /** Discover list: top airing anime, or most popular manga. */
+    suspend fun ranking(type: MediaType): List<Node> {
+        val url = BASE.toHttpUrl().newBuilder()
+            .addPathSegment(type.path)
+            .addPathSegment("ranking")
+            .addQueryParameter("ranking_type", if (type == MediaType.Anime) "airing" else "bypopularity")
+            .addQueryParameter("limit", "20")
+            .addQueryParameter("fields", type.nodeFields)
+            .build()
+        return json.decodeFromString<SearchPage>(get(url.toString())).data.map { it.node }
+    }
 
     /** The user's whole anime or manga list, following pagination. */
     suspend fun myList(type: MediaType): List<ListItem> {

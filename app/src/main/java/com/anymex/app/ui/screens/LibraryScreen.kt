@@ -71,7 +71,7 @@ import com.anymex.app.ui.HeaderBand
 import com.anymex.app.ui.Motion
 import com.anymex.app.ui.ProgressBar
 import com.anymex.app.ui.SkeletonRows
-import com.anymex.app.ui.SquareButton
+import com.anymex.app.ui.RoundIconButton
 import com.anymex.app.ui.TypeToggle
 import com.anymex.app.ui.sharedCover
 import kotlinx.coroutines.flow.first
@@ -86,8 +86,8 @@ fun LibraryScreen(
     onSearch: () -> Unit,
 ) {
     val library = app.library
-    var type by rememberSaveable { mutableStateOf<MediaType?>(null) }
-    LaunchedEffect(Unit) { if (type == null) type = app.settings.defaultTab.first() }
+    val type by app.currentType.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { if (app.currentType.value == null) app.currentType.value = app.settings.defaultTab.first() }
     val current = type ?: return
 
     val pager = rememberPagerState { ListFilter.entries.size }
@@ -106,7 +106,7 @@ fun LibraryScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text("AnymeX", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    TypeToggle(current, onSelect = { type = it })
+                    TypeToggle(current, onSelect = { app.currentType.value = it })
                 }
                 ScrollableTabRow(
                     selectedTabIndex = pager.currentPage,
@@ -230,8 +230,12 @@ private fun EntryRow(
 ) {
     Column(modifier) {
         Row(Modifier.fillMaxWidth().height(Dimens.rowHeight).clickable(onClick = onOpen)) {
-            Cover(e.cover, Modifier.width(Dimens.coverWidth).fillMaxHeight().sharedCover(type, e.malId))
-            Column(Modifier.weight(1f).fillMaxHeight().padding(start = 12.dp, top = 12.dp, bottom = 12.dp)) {
+            Cover(
+                e.cover,
+                Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp).width(Dimens.coverWidth - 8.dp).fillMaxHeight()
+                    .sharedCover(type, e.malId),
+            )
+            Column(Modifier.weight(1f).fillMaxHeight().padding(start = 14.dp, top = 14.dp, bottom = 14.dp)) {
                 Text(e.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Row(Modifier.padding(top = 4.dp)) {
                     Text(
@@ -273,13 +277,13 @@ private fun EntryRow(
                 Modifier.fillMaxHeight().padding(horizontal = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
             ) {
-                SquareButton(Icons.Filled.Edit, "Edit ${e.title}", onEdit)
-                SquareButton(
+                RoundIconButton(Icons.Filled.Edit, "Edit ${e.title}", onEdit)
+                RoundIconButton(
                     Icons.Filled.Add, "Add one ${type.unit()}", onPlus,
                     enabled = e.total == 0 || e.progress < e.total,
+                    accent = true,
                 )
             }
         }
-        Divider()
     }
 }

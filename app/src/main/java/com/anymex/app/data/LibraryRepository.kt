@@ -9,6 +9,7 @@ import com.anymex.app.data.local.STATUS_REMOVED
 import com.anymex.app.data.remote.HttpStatusException
 import com.anymex.app.data.remote.ListItem
 import com.anymex.app.data.remote.MalApi
+import com.anymex.app.data.remote.Me
 import com.anymex.app.data.remote.Node
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -73,6 +74,14 @@ class LibraryRepository(
     suspend fun search(type: MediaType, query: String): List<Node> = api.search(type, query)
 
     suspend fun details(type: MediaType, id: Long): Node = api.details(type, id)
+
+    private val rankingCache = mutableMapOf<MediaType, List<Node>>()
+    suspend fun discover(type: MediaType): List<Node> =
+        rankingCache[type] ?: api.ranking(type).also { rankingCache[type] = it }
+
+    private var profileCache: Me? = null
+    fun cachedProfile(): Me? = profileCache
+    suspend fun profile(): Me = api.me().also { profileCache = it }
 
     /** Pull both lists from MAL into Room. Overlapping calls are ignored. */
     fun sync() {

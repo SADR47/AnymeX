@@ -46,7 +46,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -83,15 +85,16 @@ object Dimens {
     val rowHeight = 140.dp
     val coverWidth = 100.dp
     val button = 40.dp
-    val bar = 12.dp
+    val bar = 8.dp
     val corner = 4.dp
     val header = 56.dp
 }
 
-/** One motion curve for every screen: quick to start, gentle to land (~300 ms). */
+/** One motion curve for every screen: snappy in (~220 ms), quicker out (~150 ms). */
 object Motion {
     val easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
-    const val MS = 320
+    const val MS = 220
+    const val EXIT = 150
     fun <T> spec(ms: Int = MS): FiniteAnimationSpec<T> = tween(ms, easing = easing)
 }
 
@@ -115,38 +118,45 @@ fun Modifier.sharedCover(type: MediaType, id: Long): Modifier {
 }
 
 @Composable
-fun Cover(url: String?, modifier: Modifier = Modifier) {
+fun Cover(url: String?, modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(8.dp)) {
     AsyncImage(
-        model = ImageRequest.Builder(LocalContext.current).data(url).crossfade(180).build(),
+        model = ImageRequest.Builder(LocalContext.current).data(url).crossfade(150).build(),
         contentDescription = null,
         contentScale = ContentScale.Crop,
-        modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant),
+        modifier = modifier.clip(shape).background(MaterialTheme.colorScheme.surfaceVariant),
     )
 }
 
-/** MAL-style square outlined button: 40dp visual, springs when pressed. */
+/** Round, borderless icon button with a soft tint; springs when pressed. 44dp visual, 48dp touch. */
 @Composable
-fun SquareButton(
+fun RoundIconButton(
     icon: ImageVector,
     description: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    accent: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        if (pressed) 0.88f else 1f,
-        spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium),
+        if (pressed) 0.86f else 1f,
+        spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMediumLow),
         label = "press",
     )
-    val color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline
+    val tint = when {
+        !enabled -> MaterialTheme.colorScheme.outline
+        accent -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val bg = if (accent && enabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+    else MaterialTheme.colorScheme.surfaceContainerHigh
     Box(
         modifier
-            .size(Dimens.button)
+            .size(44.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(RoundedCornerShape(Dimens.corner))
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(Dimens.corner))
+            .clip(CircleShape)
+            .background(bg)
             .clickable(
                 interactionSource = interaction,
                 indication = LocalIndication.current,
@@ -156,11 +166,11 @@ fun SquareButton(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = description, tint = color, modifier = Modifier.size(20.dp))
+        Icon(icon, contentDescription = description, tint = tint, modifier = Modifier.size(22.dp))
     }
 }
 
-/** Thick flat progress bar, animates with a soft spring. */
+/** Rounded progress bar, animates with a soft spring. */
 @Composable
 fun ProgressBar(fraction: Float, modifier: Modifier = Modifier) {
     val f by animateFloatAsState(
@@ -168,8 +178,11 @@ fun ProgressBar(fraction: Float, modifier: Modifier = Modifier) {
         spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
         label = "progress",
     )
-    Box(modifier.fillMaxWidth().height(Dimens.bar).background(MaterialTheme.colorScheme.surfaceVariant)) {
-        Box(Modifier.fillMaxHeight().fillMaxWidth(f).background(MaterialTheme.colorScheme.primary))
+    Box(
+        modifier.fillMaxWidth().height(Dimens.bar).clip(RoundedCornerShape(50))
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Box(Modifier.fillMaxHeight().fillMaxWidth(f).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.primary))
     }
 }
 
@@ -285,6 +298,11 @@ fun <T> HorizontalPicker(
 
     BoxWithConstraints(modifier.fillMaxWidth().height(52.dp)) {
         val side = (maxWidth - itemWidth) / 2
+        // Soft bubble behind the chosen value.
+        Box(
+            Modifier.align(Alignment.Center).size(itemWidth - 8.dp, 44.dp)
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f), RoundedCornerShape(50)),
+        )
         LazyRow(
             state = state,
             flingBehavior = rememberSnapFlingBehavior(state),
@@ -303,14 +321,10 @@ fun <T> HorizontalPicker(
                     Text(
                         label(values[i]),
                         style = if (on) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
-                        color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
         }
-        Box(
-            Modifier.align(Alignment.Center).size(itemWidth - 8.dp, 48.dp)
-                .border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(6.dp)),
-        )
     }
 }

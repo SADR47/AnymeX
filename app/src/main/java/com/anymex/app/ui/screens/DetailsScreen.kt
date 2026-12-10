@@ -3,7 +3,7 @@ package com.anymex.app.ui.screens
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,6 +58,7 @@ import com.anymex.app.ui.Cover
 import com.anymex.app.ui.Dimens
 import com.anymex.app.ui.Motion
 import com.anymex.app.ui.sharedCover
+import kotlinx.coroutines.delay
 import java.io.IOException
 import java.util.Locale
 
@@ -79,7 +80,11 @@ fun DetailsScreen(app: AnymeXApp, type: MediaType, id: Long, onBack: () -> Unit,
     val n = node
     val e = entry
     val title = n?.title ?: e?.title.orEmpty()
-    val cover = n?.picture?.large ?: e?.cover ?: n?.cover
+    // Fly the same small picture the list used, then swap to the sharp one once the page has landed.
+    var landed by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(Motion.MS + 80L); landed = true }
+    val small = e?.cover ?: n?.cover
+    val cover = if (landed) n?.picture?.large ?: small else small
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -95,8 +100,8 @@ fun DetailsScreen(app: AnymeXApp, type: MediaType, id: Long, onBack: () -> Unit,
                     Row(Modifier.fillMaxWidth().padding(horizontal = Dimens.screen)) {
                         Cover(
                             cover,
-                            Modifier.width(180.dp).aspectRatio(0.7f).sharedCover(type, id)
-                                .border(1.dp, MaterialTheme.colorScheme.outline),
+                            Modifier.width(180.dp).aspectRatio(0.7f).sharedCover(type, id),
+                            shape = RoundedCornerShape(12.dp),
                         )
                         Spacer(Modifier.weight(1f))
                         n?.mean?.let { mean ->

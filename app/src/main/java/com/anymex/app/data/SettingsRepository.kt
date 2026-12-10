@@ -15,6 +15,7 @@ private val Context.dataStore by preferencesDataStore(name = "settings")
 class SettingsRepository(private val context: Context) {
     private val themeKey = stringPreferencesKey("theme")
     private val defaultTabKey = stringPreferencesKey("default_tab")
+    private fun recentKey(type: MediaType) = stringPreferencesKey("recent_${type.name}")
 
     val theme: Flow<ThemeMode> = context.dataStore.data.map { p ->
         p[themeKey]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.System
@@ -22,6 +23,24 @@ class SettingsRepository(private val context: Context) {
 
     val defaultTab: Flow<MediaType> = context.dataStore.data.map { p ->
         p[defaultTabKey]?.let { runCatching { MediaType.valueOf(it) }.getOrNull() } ?: MediaType.Anime
+    }
+
+    fun recentSearches(type: MediaType): Flow<List<String>> = context.dataStore.data.map { p ->
+        p[recentKey(type)]?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
+    }
+
+    suspend fun addRecentSearch(type: MediaType, query: String) {
+        val q = query.trim().take(64)
+        if (q.length < 2) return
+        context.dataStore.edit { p ->
+            val old = p[recentKey(type)]?.split('\n').orEmpty()
+            p[recentKey(type)] = (listOf(q) + old.filter { !it.equals(q, ignoreCase = true) && it.isNotBlank() })
+                .take(8).joinToString("\n")
+        }
+    }
+
+    suspend fun clearRecentSearches(type: MediaType) {
+        context.dataStore.edit { it.remove(recentKey(type)) }
     }
 
     suspend fun setTheme(mode: ThemeMode) {

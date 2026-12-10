@@ -106,9 +106,9 @@ fun AnymeXNavHost(app: AnymeXApp, nav: NavHostController = rememberNavController
                     navController = nav,
                     startDestination = Routes.LIBRARY,
                     enterTransition = { fadeIn(Motion.spec()) + slideInHorizontally(Motion.spec()) { it / 8 } },
-                    exitTransition = { fadeOut(Motion.spec(200)) },
+                    exitTransition = { fadeOut(Motion.spec(Motion.EXIT)) },
                     popEnterTransition = { fadeIn(Motion.spec()) },
-                    popExitTransition = { fadeOut(Motion.spec(200)) + slideOutHorizontally(Motion.spec()) { it / 8 } },
+                    popExitTransition = { fadeOut(Motion.spec(Motion.EXIT)) + slideOutHorizontally(Motion.spec()) { it / 8 } },
                 ) {
                     composable(
                         Routes.LIBRARY,
@@ -151,10 +151,10 @@ fun AnymeXNavHost(app: AnymeXApp, nav: NavHostController = rememberNavController
                         Routes.EDIT,
                         arguments = typeArgs,
                         // The editor slides up as a full page and slides back down.
-                        enterTransition = { slideInVertically(Motion.spec()) { it } + fadeIn(Motion.spec(200)) },
-                        exitTransition = { fadeOut(Motion.spec(200)) },
+                        enterTransition = { slideInVertically(Motion.spec()) { it } + fadeIn(Motion.spec(Motion.EXIT)) },
+                        exitTransition = { fadeOut(Motion.spec(Motion.EXIT)) },
                         popEnterTransition = { fadeIn(Motion.spec()) },
-                        popExitTransition = { slideOutVertically(Motion.spec()) { it } + fadeOut(Motion.spec(200)) },
+                        popExitTransition = { slideOutVertically(Motion.spec()) { it } + fadeOut(Motion.spec(Motion.EXIT)) },
                     ) { e ->
                         val type = MediaType.valueOf(e.arguments?.getString("type") ?: MediaType.Anime.name)
                         val id = e.arguments?.getLong("id") ?: 0L
@@ -166,7 +166,7 @@ fun AnymeXNavHost(app: AnymeXApp, nav: NavHostController = rememberNavController
         AnimatedVisibility(
             visible = showBar,
             enter = slideInVertically(Motion.spec()) { it } + fadeIn(Motion.spec()),
-            exit = slideOutVertically(Motion.spec()) { it } + fadeOut(Motion.spec(200)),
+            exit = slideOutVertically(Motion.spec()) { it } + fadeOut(Motion.spec(Motion.EXIT)),
         ) {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                 topLevel.forEach { item ->

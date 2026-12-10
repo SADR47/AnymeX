@@ -41,6 +41,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -144,7 +145,7 @@ fun EditorScreen(app: AnymeXApp, type: MediaType, id: Long, onClose: () -> Unit)
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.align(Alignment.CenterHorizontally)
-                    .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(2.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(50))
                     .padding(horizontal = 10.dp, vertical = 4.dp),
             )
             Spacer(Modifier.height(8.dp))
@@ -156,7 +157,6 @@ fun EditorScreen(app: AnymeXApp, type: MediaType, id: Long, onClose: () -> Unit)
             )
             Spacer(Modifier.height(32.dp))
         }
-        Divider()
         TextButton(
             onClick = { confirmRemove = true },
             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
@@ -191,16 +191,12 @@ fun EditorScreen(app: AnymeXApp, type: MediaType, id: Long, onClose: () -> Unit)
 @Composable
 private fun StatusButton(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val bg by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.background,
+        if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
         Motion.spec(200), label = "bg",
     )
-    val border by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.outline,
-        Motion.spec(200), label = "border",
-    )
-    val shape = RoundedCornerShape(Dimens.corner)
+    val shape = RoundedCornerShape(50)
     Box(
-        modifier.height(48.dp).background(bg, shape).border(1.dp, border, shape)
+        modifier.height(48.dp).clip(shape).background(bg)
             .clickable(role = Role.RadioButton, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
