@@ -9,6 +9,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -37,7 +39,8 @@ class MainActivity : ComponentActivity() {
                 onDispose {}
             }
             AnymeXTheme(mode) {
-                AnymeXRoot(app)
+                // Surface sets the default text colour for every screen.
+                Surface(color = MaterialTheme.colorScheme.background) { AnymeXRoot(app) }
             }
         }
     }
