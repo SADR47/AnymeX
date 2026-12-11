@@ -30,6 +30,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         preferMaxRefreshRate()
         com.anymex.app.ui.StatusBar.attach(window, window.decorView)
+        com.anymex.app.ui.StatusBar.hide()
         if (savedInstanceState == null) handleAuthRedirect(intent)
         setContent {
             val mode by app.settings.theme.collectAsStateWithLifecycle(initialValue = ThemeMode.Dark)
@@ -45,6 +46,12 @@ class MainActivity : ComponentActivity() {
                 Surface(color = MaterialTheme.colorScheme.background) { AnymeXRoot(app) }
             }
         }
+    }
+
+    // Full screen: hide the status bar again whenever the app comes back to the front.
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) com.anymex.app.ui.StatusBar.hide()
     }
 
     override fun onNewIntent(intent: Intent) {

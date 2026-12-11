@@ -71,8 +71,6 @@ fun YouScreen(
     val allOrNull by library.allState.collectAsStateWithLifecycle()
     val all = allOrNull.orEmpty().filter { it.status != STATUS_REMOVED }
     val friends by remember { app.social.friends() }.collectAsStateWithLifecycle(emptyList())
-    val recent = remember(all) { all.filter { it.updatedAt != null }.sortedByDescending { it.updatedAt }.take(12) }
-    val topRated = remember(all) { all.filter { it.status == "completed" && it.score > 0 }.sortedByDescending { it.score }.take(12) }
     val interaction = remember { MutableInteractionSource() }
     val haptics = rememberHaptics()
 
@@ -101,17 +99,6 @@ fun YouScreen(
                         }
                         RoundIconButton(Icons.Rounded.Settings, "Settings", onSettings)
                     }
-                    Row(Modifier.padding(top = Dimens.gapL)) {
-                        MiniStat(all.size.toFloat(), { "${it.toInt()}" }, "Titles", "you-titles", Modifier.weight(1f))
-                        MiniStat(you.episodes.toFloat(), { "${it.toInt()}" }, "Episodes", "you-episodes", Modifier.weight(1f))
-                        MiniStat(you.mean.toFloat(), { if (it > 0f) String.format(Locale.US, "%.2f", it) else "–" }, "Mean score", "you-mean", Modifier.weight(1f))
-                    }
-                    Text(
-                        "See all stats",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(top = Dimens.gapM).align(Alignment.End),
-                    )
                 }
             }
         }
@@ -146,32 +133,10 @@ fun YouScreen(
                 }
             }
         }
-        if (recent.isNotEmpty()) {
-            item { SectionHeader("Recently updated") }
-            item {
-                PosterRow {
-                    items(recent, key = { "r" + it.type + it.malId }) { e ->
-                        val type = MediaType.valueOf(e.type)
-                        val line = if (e.progress > 0) "${if (type == MediaType.Anime) "Ep" else "Ch"} ${e.progress}" else statusStyle(e.status).first
-                        Poster(e.cover, e.title, line, onClick = { onOpen(type, e.malId) })
-                    }
-                }
-            }
-        }
-        if (topRated.isNotEmpty()) {
-            item { SectionHeader("Your top rated") }
-            item {
-                PosterRow {
-                    items(topRated, key = { "t" + it.type + it.malId }) { e ->
-                        Poster(e.cover, e.title, "★ ${e.score}", onClick = { onOpen(MediaType.valueOf(e.type), e.malId) })
-                    }
-                }
-            }
-        }
     }
 }
 
-/** Everything about you: the You card grows into this page. */
+/** Everything about you: opens from the You card. */
 @Composable
 fun ProfileScreen(app: AnymeXApp, onBack: () -> Unit, onOpen: (MediaType, Long) -> Unit) {
     val library = app.library
@@ -213,11 +178,7 @@ fun ProfileScreen(app: AnymeXApp, onBack: () -> Unit, onOpen: (MediaType, Long) 
                     Text("Your list", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                     TypeToggle(type, { type = it })
                 }
-                StatusBar(mine, type) { f ->
-                    app.currentType.value = type
-                    app.libraryFilter.value = f
-                    onBack()
-                }
+                StatusBar(mine, type)
             }
             item {
                 SectionHeader("This year")
@@ -246,6 +207,7 @@ private fun rememberYou(app: AnymeXApp): You {
     val library = app.library
     val guest by app.authStore.isGuest.collectAsStateWithLifecycle(false)
     val guestName by app.authStore.guestName.collectAsStateWithLifecycle("You")
+    val guestPicture by app.authStore.guestPicture.collectAsStateWithLifecycle(null)
     var me by remember { mutableStateOf<Me?>(library.cachedProfile()) }
     LaunchedEffect(guest) { if (!guest) runCatching { library.profile() }.getOrNull()?.let { me = it } }
     val allOrNull by library.allState.collectAsStateWithLifecycle()
@@ -255,7 +217,7 @@ private fun rememberYou(app: AnymeXApp): You {
     val stats = me?.stats.takeIf { !guest }
     return You(
         name = if (guest) guestName else me?.name ?: "You",
-        picture = me?.picture.takeIf { !guest },
+        picture = if (guest) guestPicture else me?.picture,
         guest = guest,
         since = me?.joinedAt?.take(4)?.takeIf { !guest },
         episodes = stats?.episodes ?: localEpisodes,
@@ -303,7 +265,7 @@ private var grown = false
 
 /** One liquid bar split by status. Tap a status to open it in Library. */
 @Composable
-private fun StatusBar(entries: List<EntryEntity>, type: MediaType, onOpen: (ListFilter) -> Unit) {
+private fun StatusBar(entries: List<EntryEntity>, type: MediaType) {
     val counts = ListFilter.entries.map { f -> f to entries.count { it.status == f.malStatus(type) } }
     val total = counts.sumOf { it.second }.coerceAtLeast(1)
     val grow = remember { Animatable(if (grown) 1f else 0f) }
@@ -328,10 +290,7 @@ private fun StatusBar(entries: List<EntryEntity>, type: MediaType, onOpen: (List
                 row.forEach { (f, n) ->
                     val color = statusStyle(f.malStatus(type)).second
                     Row(
-                        Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable {
-                            haptics.tick()
-                            onOpen(f)
-                        }.padding(vertical = 6.dp),
+                        Modifier.weight(1f).padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(Modifier.size(8.dp).clip(CircleShape).background(color))

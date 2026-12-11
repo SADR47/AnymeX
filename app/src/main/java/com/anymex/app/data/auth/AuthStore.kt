@@ -47,6 +47,26 @@ class AuthStore(private val context: Context) {
     }
 
     suspend fun setGuestName(name: String) = context.profileStore.edit { it[guestNameKey] = name.trim().ifBlank { "You" } }
+
+    private val guestPictureKey = stringPreferencesKey("guest_picture")
+
+    /** The guest's own picture (a copy kept in the app's files), or null. */
+    val guestPicture: Flow<String?> = context.profileStore.data.map { it[guestPictureKey] }
+
+    suspend fun setGuestPicture(uri: String?) = context.profileStore.edit {
+        if (uri == null) it.remove(guestPictureKey) else it[guestPictureKey] = uri
+    }
+
+    /** Copies a picked photo into the app's own files so it survives the gallery item being deleted. */
+    suspend fun savePicture(picked: android.net.Uri): String? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching {
+            val dir = java.io.File(context.filesDir, "profile").apply { mkdirs() }
+            dir.listFiles()?.forEach { it.delete() }
+            val out = java.io.File(dir, "picture-${System.currentTimeMillis()}.jpg")
+            context.contentResolver.openInputStream(picked)!!.use { input -> out.outputStream().use { input.copyTo(it) } }
+            android.net.Uri.fromFile(out).toString()
+        }.getOrNull()
+    }
     val username: Flow<String?> = data.map { it[usernameKey] }
 
     suspend fun tokens(): Tokens? = data.first().toTokens()

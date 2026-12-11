@@ -1,5 +1,12 @@
 package com.anymex.app.ui
 
+import androidx.activity.compose.BackHandler
+import com.anymex.app.ui.screens.MoodScreen
+import androidx.compose.material.icons.outlined.CollectionsBookmark as CollectionsBookmarkOutlined
+import androidx.compose.material.icons.rounded.CollectionsBookmark
+import androidx.compose.material.icons.outlined.Mood as MoodOutlined
+import androidx.compose.material.icons.rounded.Mood
+
 import com.anymex.app.UndoEvent
 import com.anymex.app.ui.screens.ProfileScreen
 import androidx.compose.animation.AnimatedVisibility
@@ -59,10 +66,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Explore
-import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.outlined.AccountCircle as AccountCircleOutlined
 import androidx.compose.material.icons.outlined.Explore as ExploreOutlined
-import androidx.compose.material.icons.outlined.VideoLibrary as VideoLibraryOutlined
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -119,8 +124,9 @@ object Routes {
 private data class Tab(val label: String, val icon: ImageVector, val selectedIcon: ImageVector)
 
 private val tabs = listOf(
-    Tab("Library", Icons.Outlined.VideoLibraryOutlined, Icons.Rounded.VideoLibrary),
+    Tab("My list", Icons.Outlined.CollectionsBookmarkOutlined, Icons.Rounded.CollectionsBookmark),
     Tab("Discover", Icons.Outlined.ExploreOutlined, Icons.Rounded.Explore),
+    Tab("Mood", Icons.Outlined.MoodOutlined, Icons.Rounded.Mood),
     Tab("You", Icons.Outlined.AccountCircleOutlined, Icons.Rounded.AccountCircle),
 )
 
@@ -195,9 +201,8 @@ fun AnymeXNavHost(app: AnymeXApp, nav: NavHostController = rememberNavController
                 }
                 composable(
                     Routes.PROFILE,
-                    // The You card grows into this page and shrinks back into it.
-                    enterTransition = { fadeIn(tween(200)) },
-                    popExitTransition = { fadeOut(tween(200)) },
+                    enterTransition = { fadeIn(tween(220)) + scaleIn(tween(320, easing = Motion.easing), initialScale = 0.92f) },
+                    popExitTransition = { fadeOut(tween(200)) + scaleOut(tween(300, easing = Motion.easing), targetScale = 0.92f) },
                 ) {
                     Scoped { ProfileScreen(app, onBack = { nav.popBackStack() }, onOpen = open) }
                 }
@@ -326,6 +331,8 @@ private fun Home(
     fun go(i: Int) = scope.launch { pager.animateScrollToPage(i, animationSpec = spring(dampingRatio = 0.85f, stiffness = 400f)) }
     // A status tapped on You opens Library on that status.
     LaunchedEffect(Unit) { app.libraryFilter.collect { if (it != null) go(0) } }
+    // Back from another tab goes to My list; only back from My list leaves the app.
+    BackHandler(enabled = pager.currentPage != 0) { go(0) }
 
     Box(Modifier.fillMaxSize()) {
         CompositionLocalProvider(LocalBarPadding provides navInset + 100.dp) {
@@ -342,6 +349,7 @@ private fun Home(
                     when (page) {
                         0 -> LibraryScreen(app, onOpen = onOpen, onEdit = onEdit, onSearch = { go(1) })
                         1 -> SearchScreen(app, onOpen = onOpen)
+                        2 -> MoodScreen(app, onOpen = onOpen)
                         else -> YouScreen(
                             app, onOpen = onOpen, onSettings = onSettings, onFriends = onFriends,
                             onFriend = onFriend, onProfile = onProfile,

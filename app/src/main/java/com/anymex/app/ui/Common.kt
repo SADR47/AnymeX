@@ -134,26 +134,12 @@ val MaxContentWidth = 720.dp
 /** Centres content and caps its width (landscape, tablets). */
 fun Modifier.contentWidth(max: Dp = MaxContentWidth): Modifier = fillMaxWidth().wrapContentWidth().widthIn(max = max)
 
-/**
- * The app's haptics, one feel per kind of moment:
- * [tick] for choosing (tabs, chips, switches, pickers), [tap] for buttons, [confirm] for actions that change
- * your list, [heavy] for big moments (finishing a show, long press).
- */
-class Haptics(private val view: android.view.View) {
-    fun tick() {
-        view.performHapticFeedback(
-            if (android.os.Build.VERSION.SDK_INT >= 34) android.view.HapticFeedbackConstants.SEGMENT_TICK
-            else android.view.HapticFeedbackConstants.CLOCK_TICK,
-        )
-    }
-    fun tap() { view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP) }
-    fun confirm() {
-        view.performHapticFeedback(
-            if (android.os.Build.VERSION.SDK_INT >= 30) android.view.HapticFeedbackConstants.CONFIRM
-            else android.view.HapticFeedbackConstants.VIRTUAL_KEY,
-        )
-    }
-    fun heavy() { view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) }
+/** Haptics are switched off app-wide (they felt inconsistent across phones); call sites stay for later. */
+class Haptics(@Suppress("unused") private val view: android.view.View) {
+    fun tick() {}
+    fun tap() {}
+    fun confirm() {}
+    fun heavy() {}
 }
 
 @Composable
@@ -174,17 +160,14 @@ object StatusBar {
         }
     }
 
+    /** The app is full screen: the status bar stays hidden (a swipe down from the top peeks at it). */
     fun hide() {
-        if (hidden) return
         hidden = true
         controller?.hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
     }
 
-    fun show() {
-        if (!hidden) return
-        hidden = false
-        controller?.show(androidx.core.view.WindowInsetsCompat.Type.statusBars())
-    }
+    /** Kept for call sites; the status bar no longer comes back while the app is open. */
+    fun show() {}
 }
 
 /** Put on a scrolling list: scrolling down hides the status bar, scrolling up brings it back. */
@@ -250,6 +233,9 @@ fun Modifier.sharedCard(type: MediaType, id: Long, corner: Dp = Dimens.cardRadiu
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun Modifier.sharedContainer(key: String, corner: Dp = Dimens.cardRadius): Modifier {
+    // Off: re-laying out the whole page every frame made opening a title lag, and the back-swipe shrink only
+    // worked on some phones. Pages now open with a light fade and zoom everywhere.
+    if (!ContainerTransform) return this
     val shared = LocalSharedScope.current ?: return this
     val anim = LocalNavScope.current ?: return this
     return with(shared) {
@@ -454,7 +440,7 @@ fun PlusButton(
     completes: Boolean = false,
     done: Boolean = false,
     size: Dp = Dimens.icon,
-    liquid: Boolean = true,
+    liquid: Boolean = false,
 ) {
     val haptics = rememberHaptics()
     var lastTap by remember { mutableLongStateOf(0L) }
@@ -588,9 +574,10 @@ private val countedOnce = mutableSetOf<String>()
  */
 @Composable
 fun AnimatedCount(value: Float, format: (Float) -> String, style: TextStyle, modifier: Modifier = Modifier, key: String? = null) {
-    val play = remember { key == null || countedOnce.add(key) }
-    val a = remember { Animatable(if (play) 0f else value) }
-    LaunchedEffect(value) { a.animateTo(value, tween(900, easing = Motion.easing)) }
+    // Numbers just show; no count-up (it replayed every launch and looked odd with zeros).
+    val play = false
+    val a = remember { Animatable(value) }
+    LaunchedEffect(value) { a.snapTo(value) }
     Text(format(a.value), style = style, modifier = modifier)
 }
 
@@ -847,7 +834,6 @@ fun <T> HorizontalPicker(
     LaunchedEffect(centered) {
         if (!auto && centered != selectedIndex) {
             onSelected(centered)
-            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         }
     }
     LaunchedEffect(selectedIndex) {
@@ -1108,3 +1094,13 @@ fun PillButton(
 /** Glass rounded card. */
 @Composable
 fun Modifier.card(): Modifier = glass(RoundedCornerShape(Dimens.cardRadius))
+
+/** Card-to-page container transform. Off for now (see [sharedContainer]). */
+private const val ContainerTransform = false
+
+/** The gap under the (hidden) status bar and camera cut-out; content never goes above it. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun TopInset() {
+    Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.displayCutout)))
+}

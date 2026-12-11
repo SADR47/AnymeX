@@ -121,8 +121,34 @@ class LibraryRepository(
         cache.read("d-${type.name}-$id.json", Node.serializer())?.also { detailMem["${type.name}-$id"] = it }
     }
 
-    /** Fresh details from MAL; kept in memory and on the phone. */
-    /** Starts loading a title the moment a finger lands on its card, so the page opens with it ready. */
+    /** Loads a picture into the image cache ahead of time (set by the app; no-op in tests). */
+    var preloadImage: (String) -> Unit = {}
+
+    private var warming: kotlinx.coroutines.Job? = null
+
+    /**
+     * Quietly saves details and big covers for everything in your list, a few at a time, so opening any of
+     * them is instant (and works offline). Titles already saved are skipped, so after the first run it only
+     * fetches what's new.
+     */
+    fun warmDetails() {
+        if (warming?.isActive == true) return
+        warming = scope.launch(Dispatchers.IO) {
+            val entries = dao.observeAll().first().filter { it.status != STATUS_REMOVED }
+                // What you're watching first: those are the pages you open most.
+                .sortedBy { if (it.status == "watching" || it.status == "reading") 0 else 1 }
+            for (e in entries) {
+                val type = runCatching { MediaType.valueOf(e.type) }.getOrNull() ?: continue
+                val saved = storedDetails(type, e.malId)
+                val node = saved ?: runCatching { details(type, e.malId) }.getOrNull()
+                e.cover?.let(preloadImage)
+                node?.picture?.large?.let(preloadImage)
+                if (saved == null) kotlinx.coroutines.delay(350) // gentle on MyAnimeList
+            }
+        }
+    }
+
+    /** Opens fast: called the moment a title is tapped, so loading starts before the page shows. */
     fun prefetch(type: MediaType, id: Long) {
         if (cachedDetails(type, id) != null) return
         scope.launch { runCatching { details(type, id) } }
@@ -210,6 +236,7 @@ class LibraryRepository(
                 // Guest lists live on the phone only; nothing to pull.
                 _syncing.value = false
                 _hasSynced.value = true
+                warmDetails()
                 return@launch
             }
             try {
@@ -222,6 +249,7 @@ class LibraryRepository(
                     dao.replaceFromRemote(type.name, items)
                 }
                 _lastSynced.value = System.currentTimeMillis()
+                warmDetails()
             } catch (_: NotLoggedInException) {
                 // Auth state flips to logged out; the login screen takes over.
             } catch (_: IOException) {

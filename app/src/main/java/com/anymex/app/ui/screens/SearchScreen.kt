@@ -1,5 +1,16 @@
 package com.anymex.app.ui.screens
 
+import com.anymex.app.ui.TopInset
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+
 import com.anymex.app.ui.TypeToggle
 import com.anymex.app.ui.dismissKeyboard
 import androidx.compose.animation.expandVertically
@@ -167,8 +178,44 @@ fun SearchScreen(app: AnymeXApp, onOpen: (MediaType, Long) -> Unit) {
 
     // Searching = the field is in use. Suggestions step aside and an Anime | Manga switch shows instead.
     val searching = focused || query.isNotBlank()
-    Column(Modifier.fillMaxSize()) {
-        HeaderBand {
+    // The search bar scrolls away with the page and slides back as soon as you scroll up.
+    // The space under the (hidden) status bar stays, so content never moves above where it starts.
+    var barHeight by remember { mutableIntStateOf(0) }
+    var barOffset by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(searching) { if (searching) barOffset = 0f }
+    // Back while searching clears the search instead of leaving the app.
+    val focusManager = LocalFocusManager.current
+    BackHandler(enabled = searching) {
+        query = ""
+        focusManager.clearFocus()
+    }
+    val collapse = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y >= 0f) return Offset.Zero
+                val next = (barOffset + available.y).coerceIn(-barHeight.toFloat(), 0f)
+                val used = next - barOffset
+                barOffset = next
+                return Offset(0f, used)
+            }
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (consumed.y + available.y <= 0f) return Offset.Zero
+                val next = (barOffset + consumed.y + available.y).coerceIn(-barHeight.toFloat(), 0f)
+                barOffset = next
+                return Offset.Zero
+            }
+        }
+    }
+    Column(Modifier.fillMaxSize().nestedScroll(collapse)) {
+        TopInset()
+        Column(
+            Modifier.clipToBounds().layout { m, c ->
+                val p = m.measure(c)
+                barHeight = p.height
+                val shown = (p.height + barOffset).toInt().coerceIn(0, p.height)
+                layout(p.width, shown) { p.place(0, barOffset.toInt()) }
+            },
+        ) {
             Spacer(Modifier.height(Dimens.gapS))
             SearchField(query, { query = it }, "Search $noun, in English or Japanese", onFocusChange = { focused = it })
             AnimatedVisibility(searching, enter = expandVertically(Motion.spec()) + fadeIn(), exit = shrinkVertically(Motion.spec()) + fadeOut()) {
@@ -258,8 +305,7 @@ private fun Discover(
 ) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBarPadding.current + Dimens.section)) {
         if (shelves == null) {
-            item { Hero(emptyList(), type, inList, onAdd, onOpen) }
-            items(3) {
+            items(4) {
                 Column {
                     SectionHeader(" ")
                     PosterRow {
@@ -270,9 +316,7 @@ private fun Discover(
                 }
             }
         } else {
-            val hero = shelves.firstOrNull()
-            if (hero != null) item { Hero(hero.items, type, inList, onAdd, onOpen) }
-            items(shelves.drop(1), key = { it.title }) { s ->
+            items(shelves, key = { it.title }) { s ->
                 Column {
                     SectionHeader(s.title)
                     PosterRow {

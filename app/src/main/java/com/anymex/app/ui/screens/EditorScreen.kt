@@ -215,7 +215,6 @@ private fun StatusButton(label: String, selected: Boolean, onClick: () -> Unit, 
     Box(
         modifier.height(Dimens.button).glass(RoundedCornerShape(50), selected = selected)
             .clickable(role = Role.RadioButton) {
-                if (!selected) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick()
             },
         contentAlignment = Alignment.Center,

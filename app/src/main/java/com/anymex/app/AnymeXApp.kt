@@ -36,7 +36,16 @@ class AnymeXApp : Application() {
     val library by lazy {
         LibraryRepository(db, api, authStore, scope, com.anymex.app.data.DiskCache(java.io.File(cacheDir, "data"), json), json) {
             PushWorker.enqueue(this)
+        }.also { repo ->
+            repo.preloadImage = { url ->
+                coil.Coil.imageLoader(this).enqueue(coil.request.ImageRequest.Builder(this).data(url).build())
+            }
         }
+    }
+
+    /** Mood suggestions: a pool of titles kept on the phone (instant, offline). */
+    val mood by lazy {
+        com.anymex.app.data.MoodPool(this, api, com.anymex.app.data.DiskCache(java.io.File(filesDir, "mood"), json), scope)
     }
 
     /** Friends data: real MAL follows only, until the backend exists. */

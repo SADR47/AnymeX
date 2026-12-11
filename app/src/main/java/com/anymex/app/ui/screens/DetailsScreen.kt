@@ -1,5 +1,9 @@
 package com.anymex.app.ui.screens
 
+import coil.request.ImageRequest
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.FilterQuality
+
 import com.anymex.app.UndoEvent
 import com.anymex.app.ui.StatusBar
 import com.anymex.app.ui.rememberHaptics
@@ -153,7 +157,7 @@ fun DetailsScreen(app: AnymeXApp, type: MediaType, id: Long, onBack: () -> Unit,
     // so the opening animation stays smooth.
     var ready by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        delay(320)
+        delay(200)
         ready = true
     }
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -275,7 +279,7 @@ fun DetailsScreen(app: AnymeXApp, type: MediaType, id: Long, onBack: () -> Unit,
     }
 
     Box(Modifier.fillMaxSize().sharedCard(type, id).appBackground()) {
-        AnimatedVisibility(ready, enter = fadeIn(tween(500))) { CoverGlow(cover) }
+        CoverGlow(cover)
         Column(Modifier.fillMaxSize()) {
             ScreenHeader(
                 "",
@@ -309,10 +313,18 @@ fun DetailsScreen(app: AnymeXApp, type: MediaType, id: Long, onBack: () -> Unit,
 /** The cover, heavily blurred and faded into the page, so each title tints its own screen. */
 @Composable
 private fun CoverGlow(url: String?) {
-    if (url == null || Build.VERSION.SDK_INT < 31) return
+    if (url == null) return
     val bg = MaterialTheme.colorScheme.background
     Box(Modifier.fillMaxWidth().height(440.dp)) {
-        Cover(url, Modifier.fillMaxSize().blur(70.dp).graphicsLayer { alpha = 0.6f }, RectangleShape)
+        // A tiny copy of the cover stretched up looks just like a heavy blur but costs nothing to draw,
+        // and works on every Android version.
+        AsyncImage(
+            model = ImageRequest.Builder(LocalContext.current).data(url).size(24).build(),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            filterQuality = FilterQuality.Low,
+            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 0.6f },
+        )
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(bg.copy(alpha = 0.15f), bg.copy(alpha = 0.7f), bg))))
     }
 }

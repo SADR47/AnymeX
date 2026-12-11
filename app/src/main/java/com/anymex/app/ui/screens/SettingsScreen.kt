@@ -74,6 +74,10 @@ fun SettingsScreen(app: AnymeXApp, onBack: () -> Unit) {
             toast(if (ok) "Backup saved" else "Couldn't save the backup")
         }
     }
+    val pickPicture = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch { app.authStore.savePicture(uri)?.let { app.authStore.setGuestPicture(it) } }
+    }
     val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
@@ -111,6 +115,9 @@ fun SettingsScreen(app: AnymeXApp, onBack: () -> Unit) {
             Group("Account") {
                 if (guest) {
                     SettingRow(Icons.Rounded.Person, "Name", guestName) { renaming = true }
+                    SettingRow(Icons.Rounded.AddAPhoto, "Picture", "Choose a photo") {
+                        pickPicture.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }
                     SettingRow(Icons.Rounded.Link, "Link MyAnimeList", "Uploads your list and keeps it in sync") {
                         scope.launch { CustomTabsIntent.Builder().build().launchUrl(context, app.auth.loginUri()) }
                     }

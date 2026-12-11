@@ -1,5 +1,9 @@
 package com.anymex.app.data.remote
 
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+
 import com.anymex.app.data.MediaType
 import com.anymex.app.data.auth.MalAuth
 import com.anymex.app.data.auth.NotLoggedInException
@@ -176,6 +180,25 @@ class MalApi(
         return json.decodeFromString<SearchPage>(get(url.toString())).data.map { it.node }
     }
 
+    /** Titles for Mood: MAL's top, most popular and airing anime, with their genres. */
+    suspend fun moodPool(): List<Node> = coroutineScope {
+        listOf("all" to 500, "bypopularity" to 500, "airing" to 300).map { (kind, limit) ->
+            async {
+                val url = BASE.toHttpUrl().newBuilder()
+                    .addPathSegments("anime/ranking")
+                    .addQueryParameter("ranking_type", kind)
+                    .addQueryParameter("limit", "$limit")
+                    .addQueryParameter("fields", MOOD_FIELDS)
+                    .build()
+                runCatching { json.decodeFromString<SearchPage>(get(url.toString())).data.map { it.node } }.getOrDefault(emptyList())
+            }
+        }.awaitAll().flatten().distinctBy { it.id }
+    }
+
+    /** Reads the starter pool built into the app (several ranking pages in one JSON array). */
+    fun parsePool(text: String): List<Node> =
+        json.decodeFromString<List<SearchPage>>(text).flatMap { p -> p.data.map { it.node } }.distinctBy { it.id }
+
     /** This season's anime, most popular first. */
     suspend fun seasonal(year: Int, season: String, limit: Int = 20): List<Node> {
         val url = BASE.toHttpUrl().newBuilder()
@@ -290,3 +313,5 @@ class MalApi(
         private const val BASE = "https://api.myanimelist.net/v2"
     }
 }
+
+private const val MOOD_FIELDS = "genres,mean,num_episodes,media_type,start_season"

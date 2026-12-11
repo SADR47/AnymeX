@@ -1,5 +1,15 @@
 package com.anymex.app.ui.screens
 
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.runtime.snapshotFlow
+
 import com.anymex.app.UndoEvent
 import com.anymex.app.ui.rememberHaptics
 import com.anymex.app.ui.dismissKeyboard
@@ -290,9 +300,9 @@ fun LibraryScreen(
             AnimatedVisibility(searching, enter = expandVertically(Motion.spec()), exit = shrinkVertically(Motion.spec())) {
                 SearchField(query, { query = it }, "Search your list")
             }
-            LiquidPillRow(
+            StatusStrip(
                 ListFilter.entries.map { it.label(current) },
-                pager.currentPage,
+                pager,
                 onSelect = { i -> scope.launch { pager.animateScrollToPage(i, animationSpec = Motion.spec()) } },
                 modifier = Modifier.padding(start = Dimens.screen, end = Dimens.screen, bottom = Dimens.gapM),
             )
@@ -390,6 +400,82 @@ fun LibraryScreen(
                                 modifier = Modifier.animateItem().stagger(stg, i),
                             )
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The statuses as one glass bar (not separate pills). The highlight follows your finger while you swipe
+ * between pages, stretching a little like liquid, and the bar slides along so the next status at either
+ * end comes into view.
+ */
+@Composable
+private fun StatusStrip(options: List<String>, pager: PagerState, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val c = MaterialTheme.colorScheme
+    val density = LocalDensity.current
+    val scroll = rememberScrollState()
+    val bounds = remember(options) { mutableStateListOf<Pair<Float, Float>>().apply { repeat(options.size) { add(0f to 0f) } } }
+    var viewport by remember { mutableIntStateOf(0) }
+    val position by remember { derivedStateOf { (pager.currentPage + pager.currentPageOffsetFraction).coerceIn(0f, options.lastIndex.toFloat()) } }
+
+    // Where the highlight sits for a (possibly fractional) page: blend between the two labels it is between.
+    fun at(p: Float): Pair<Float, Float> {
+        val i = p.toInt().coerceIn(0, options.lastIndex)
+        val j = (i + 1).coerceAtMost(options.lastIndex)
+        val f = p - i
+        val (l1, w1) = bounds[i]
+        val (l2, w2) = bounds[j]
+        return (l1 + (l2 - l1) * f) to (w1 + (w2 - w1) * f)
+    }
+
+    // Keep the highlighted status centred, so the end ones slide into view as you go.
+    LaunchedEffect(viewport) {
+        snapshotFlow { position to bounds.toList() }.collect { (p, _) ->
+            if (viewport == 0) return@collect
+            val (left, width) = at(p)
+            scroll.scrollTo((left + width / 2 - viewport / 2f).toInt().coerceIn(0, scroll.maxValue))
+        }
+    }
+
+    Box(
+        modifier.fillMaxWidth().height(40.dp).glass(RoundedCornerShape(50))
+            .onSizeChanged { viewport = it.width },
+    ) {
+        Box(Modifier.fillMaxHeight().horizontalScroll(scroll, enabled = false).padding(4.dp)) {
+            val (left, width) = at(position)
+            val frac = position - kotlin.math.floor(position)
+            val stretch = (if (frac < 0.5f) frac else 1f - frac) * 0.25f
+            if (width > 0f) {
+                Box(
+                    Modifier.offset { IntOffset((left - width * stretch / 2).toInt(), 0) }
+                        .width(with(density) { (width * (1f + stretch)).toDp() }).fillMaxHeight()
+                        .glass(RoundedCornerShape(50), selected = true),
+                )
+            }
+            // Short lists spread across the whole bar; long ones scroll.
+            Row(
+                Modifier.fillMaxHeight().widthIn(min = with(density) { viewport.toDp() } - 8.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                options.forEachIndexed { i, label ->
+                    val near = 1f - kotlin.math.abs(position - i).coerceAtMost(1f)
+                    Box(
+                        Modifier.fillMaxHeight()
+                            .onPlaced { bounds[i] = it.positionInParent().x to it.size.width.toFloat() }
+                            .clip(RoundedCornerShape(50))
+                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSelect(i) }
+                            .padding(horizontal = 16.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = androidx.compose.ui.graphics.lerp(c.onSurfaceVariant, c.onPrimaryContainer, near),
+                            maxLines = 1,
+                        )
                     }
                 }
             }
