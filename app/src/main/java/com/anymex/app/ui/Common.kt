@@ -3,6 +3,8 @@ package com.anymex.app.ui
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.geometry.Size
 
@@ -1160,13 +1162,13 @@ fun Modifier.holdAndSlide(
     return pointerInput(afterLongPress) {
         var last = 0f
         if (afterLongPress) {
-            androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress(
+            detectDragGesturesAfterLongPress(
                 onDragStart = { last = it.x; slide(it.x) },
                 onDragEnd = { end(last) },
                 onDragCancel = { cancel() },
             ) { change, _ -> last = change.position.x; slide(last) }
         } else {
-            androidx.compose.foundation.gestures.detectHorizontalDragGestures(
+            detectHorizontalDragGestures(
                 onDragStart = { last = it.x; slide(it.x) },
                 onDragEnd = { end(last) },
                 onDragCancel = { cancel() },
