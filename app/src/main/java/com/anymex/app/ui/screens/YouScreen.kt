@@ -266,19 +266,18 @@ private fun journey(all: List<EntryEntity>): List<JourneyYearData> {
 private fun JourneyYear(y: JourneyYearData, first: Boolean, last: Boolean, onOpen: (MediaType, Long) -> Unit) {
     val line = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
     val dot = MaterialTheme.colorScheme.onPrimaryContainer
+    // The line and dot are drawn on the row itself (a poster row can't be asked for its height in advance).
     Row(
-        Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(start = Dimens.screen),
-    ) {
-        Box(
-            Modifier.width(20.dp).fillMaxHeight().drawBehind {
-                val x = size.width / 2
+        Modifier.fillMaxWidth().padding(start = Dimens.screen).drawBehind {
+                val x = 10.dp.toPx()
                 val dotY = 12.dp.toPx()
                 if (!first) drawLine(line, Offset(x, 0f), Offset(x, dotY), 2.dp.toPx())
                 if (!last) drawLine(line, Offset(x, dotY), Offset(x, size.height), 2.dp.toPx())
                 drawCircle(dot.copy(alpha = 0.25f), 8.dp.toPx(), Offset(x, dotY))
                 drawCircle(dot, 4.dp.toPx(), Offset(x, dotY))
             },
-        )
+    ) {
+        Spacer(Modifier.width(20.dp))
         Column(Modifier.weight(1f).padding(start = Dimens.gapM, bottom = Dimens.section)) {
             Text("${y.year}", style = MaterialTheme.typography.titleLarge)
             Text(
