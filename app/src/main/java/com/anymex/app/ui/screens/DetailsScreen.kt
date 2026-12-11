@@ -182,7 +182,6 @@ fun DetailsScreen(
         ready = true
     }
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val haptics = rememberHaptics()
 
     val info: @Composable ColumnScope.() -> Unit = {
         // Cover beside title and facts.
