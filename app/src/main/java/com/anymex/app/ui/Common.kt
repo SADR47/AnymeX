@@ -1,5 +1,14 @@
 package com.anymex.app.ui
 
+import androidx.compose.ui.focus.onFocusChanged
+
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+
 import android.os.SystemClock
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
@@ -82,7 +91,9 @@ object Dimens {
     val avatarL = 56.dp
     val rowHeight = 134.dp
     val coverWidth = 80.dp
-    val button = 48.dp
+    val button = 44.dp
+    val control = 34.dp
+    val icon = 40.dp
     val bar = 5.dp
     val corner = 6.dp
     val header = 64.dp
@@ -108,20 +119,28 @@ val LocalHaze = staticCompositionLocalOf<HazeState?> { null }
 /** Space lists leave at the bottom so the floating tab bar never covers the last row. */
 val LocalBarPadding = compositionLocalOf { 0.dp }
 
-private const val SHARED_COVERS = false
+/** Kept for call sites; covers no longer fly on their own (the whole card grows instead, see [sharedCard]). */
+@Composable
+fun Modifier.sharedCover(@Suppress("UNUSED_PARAMETER") type: MediaType, @Suppress("UNUSED_PARAMETER") id: Long): Modifier = this
 
-/** The cover flies between list, search and title page. */
+/**
+ * Container transform: the tapped card grows into the title page, and the page shrinks back into it
+ * (also while dragging the back gesture). Use the same key on the card and on the page.
+ */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-fun Modifier.sharedCover(type: MediaType, id: Long): Modifier {
-    if (!SHARED_COVERS) return this
+fun Modifier.sharedCard(type: MediaType, id: Long, corner: Dp = Dimens.cardRadius): Modifier {
     val shared = LocalSharedScope.current ?: return this
     val anim = LocalNavScope.current ?: return this
     return with(shared) {
-        this@sharedCover.sharedElement(
-            rememberSharedContentState("cover-${type.name}-$id"),
+        this@sharedCard.sharedBounds(
+            rememberSharedContentState("card-${type.name}-$id"),
             animatedVisibilityScope = anim,
-            boundsTransform = BoundsTransform { _: Rect, _: Rect -> tween(Motion.MS, easing = Motion.easing) },
+            enter = fadeIn(tween(Motion.MS)),
+            exit = fadeOut(tween(Motion.EXIT)),
+            boundsTransform = BoundsTransform { _: Rect, _: Rect -> spring(dampingRatio = 0.86f, stiffness = 380f) },
+            resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
+            clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(corner)),
         )
     }
 }
@@ -143,15 +162,28 @@ fun Modifier.appBackground(): Modifier {
 }
 
 /**
- * Quiet glass: a see-through tint with a hairline light edge.
+ * Liquid glass: a see-through tint, a bright edge along the top that catches the light and fades lower down,
+ * and a soft sheen. [selected] tints it violet with a lavender edge (the accent never paints solid).
  * With [blur], content behind it is frosted (Android 12+, plain tint before that).
  */
 @Composable
-fun Modifier.glass(shape: Shape, blur: Boolean = false): Modifier {
+fun Modifier.glass(shape: Shape, blur: Boolean = false, selected: Boolean = false): Modifier {
     val dark = isDarkTheme()
-    val tint = if (dark) Color(0xFF1E2232).copy(alpha = 0.60f) else Color.White.copy(alpha = 0.68f)
-    val edge = if (dark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.06f)
-    val bg = MaterialTheme.colorScheme.background
+    val c = MaterialTheme.colorScheme
+    val base = if (dark) Color(0xFF1A1D29).copy(alpha = 0.55f) else Color.White.copy(alpha = 0.62f)
+    val tint = if (selected) c.primary.copy(alpha = if (dark) 0.22f else 0.16f).compositeOver(base) else base
+    val top = when {
+        selected -> c.primary.copy(alpha = 0.55f)
+        dark -> Color.White.copy(alpha = 0.22f)
+        else -> Color.White
+    }
+    val bottom = when {
+        selected -> c.primary.copy(alpha = 0.18f)
+        dark -> Color.White.copy(alpha = 0.04f)
+        else -> Color.Black.copy(alpha = 0.06f)
+    }
+    val sheen = Color.White.copy(alpha = if (dark) 0.05f else 0.25f)
+    val bg = c.background
     val haze = LocalHaze.current
     val clipped = clip(shape)
     val filled = if (blur && haze != null) {
@@ -164,7 +196,9 @@ fun Modifier.glass(shape: Shape, blur: Boolean = false): Modifier {
     } else {
         clipped.background(tint)
     }
-    return filled.border(1.dp, edge, shape)
+    return filled
+        .drawBehind { drawRect(Brush.verticalGradient(listOf(sheen, Color.Transparent), endY = size.height * 0.5f)) }
+        .border(1.dp, Brush.verticalGradient(listOf(top, bottom)), shape)
 }
 
 /** Squishes a little while pressed and springs back. */
@@ -204,43 +238,45 @@ fun RoundIconButton(
     }
     Box(
         modifier
-            .size(44.dp)
+            .size(Dimens.icon)
             .squish(interaction, 0.86f)
             .glass(CircleShape)
             .clickable(interaction, LocalIndication.current, enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = description, tint = tint, modifier = Modifier.size(22.dp))
+        Icon(icon, contentDescription = description, tint = tint, modifier = Modifier.size(20.dp))
     }
 }
 
 /**
- * The add-one button: a thin plus in a glass circle.
- * Tap: squish, a quarter turn into a check and back, a haptic tick.
- * [completes]: this tap finishes the show, so it bursts and gives a strong haptic.
- * [done]: finished; shows a check on the accent and can't be tapped.
+ * The add-one button: a thin plus in a glass circle that fills with violet liquid from the bottom.
+ * The level shows how far through the title you are; each tap raises it with a little wave.
+ * [completes]: this tap finishes the show (strong haptic + burst). [done]: full, shows a check, can't be tapped.
  */
 @Composable
 fun PlusButton(
     description: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    fraction: Float = 0f,
     enabled: Boolean = true,
     completes: Boolean = false,
     done: Boolean = false,
-    size: Dp = 44.dp,
+    size: Dp = Dimens.icon,
 ) {
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val interaction = remember { MutableInteractionSource() }
-    val turn = remember { Animatable(0f) }
+    val level by animateFloatAsState(if (done) 1f else fraction.coerceIn(0f, 1f), Motion.soft(), label = "level")
+    val wave = remember { Animatable(0f) }
     val burst = remember { Animatable(1f) }
-    var flash by remember { mutableStateOf(false) }
+    val phase = rememberInfiniteTransition(label = "wave")
+    val shift by phase.animateFloat(0f, 6.2832f, infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "shift")
     val c = MaterialTheme.colorScheme
-    val fill by animateColorAsState(if (done) c.primary else Color.Transparent, Motion.spec(), label = "fill")
-    val ink by animateColorAsState(if (done) c.onPrimary else if (enabled) c.onSurface else c.outline, Motion.spec(), label = "ink")
-    val check by animateFloatAsState(if (done || flash) 1f else 0f, Motion.bouncy(), label = "check")
-    val sparks = listOf(c.primary, c.tertiary, c.onSurface)
+    val liquidTop = c.onPrimaryContainer.copy(alpha = 0.55f)
+    val liquidBottom = c.primary.copy(alpha = 0.65f)
+    val ink = if (enabled || done) c.onSurface else c.outline
+    val sparks = listOf(c.primary, c.onPrimaryContainer, c.tertiary)
 
     Box(
         modifier
@@ -262,20 +298,33 @@ fun PlusButton(
                 }
             }
             .squish(interaction, 0.84f)
-            .glass(CircleShape)
-            .background(fill, CircleShape)
+            .glass(CircleShape, selected = done)
+            .drawBehind {
+                if (level > 0.001f) {
+                    val w = this.size.width
+                    val h = this.size.height
+                    val y = h * (1f - level)
+                    val amp = (2.dp.toPx() + wave.value * 4.dp.toPx()) * (if (level >= 0.999f) 0f else 1f)
+                    val path = Path().apply {
+                        moveTo(0f, y)
+                        val steps = 16
+                        for (i in 0..steps) {
+                            val x = w * i / steps
+                            lineTo(x, y + amp * sin(shift + i * 6.2832f / steps).toFloat())
+                        }
+                        lineTo(w, h)
+                        lineTo(0f, h)
+                        close()
+                    }
+                    drawPath(path, Brush.verticalGradient(listOf(liquidTop, liquidBottom), startY = y, endY = h))
+                }
+            }
             .clickable(interaction, LocalIndication.current, enabled = enabled && !done, role = Role.Button) {
                 haptic.performHapticFeedback(if (completes) HapticFeedbackType.LongPress else HapticFeedbackType.TextHandleMove)
                 onClick()
                 scope.launch {
-                    turn.snapTo(0f)
-                    turn.animateTo(90f, Motion.bouncy())
-                    turn.snapTo(0f)
-                }
-                scope.launch {
-                    flash = true
-                    delay(420)
-                    flash = false
+                    wave.snapTo(1f)
+                    wave.animateTo(0f, tween(900, easing = LinearOutSlowInEasing))
                 }
                 if (completes) scope.launch {
                     burst.snapTo(0f)
@@ -284,38 +333,32 @@ fun PlusButton(
             },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(size * 0.5f)) {
+        Canvas(Modifier.size(size * 0.46f)) {
             val s = this.size.minDimension
             val w = 1.75.dp.toPx()
-            val plus = 1f - check
-            if (plus > 0.01f) rotate(turn.value) {
-                val r = s * 0.36f * (0.6f + 0.4f * plus)
-                val col = ink.copy(alpha = plus)
-                drawLine(col, Offset(center.x - r, center.y), Offset(center.x + r, center.y), w, StrokeCap.Round)
-                drawLine(col, Offset(center.x, center.y - r), Offset(center.x, center.y + r), w, StrokeCap.Round)
-            }
-            if (check > 0.01f) {
-                val k = 0.6f + 0.4f * check
+            if (done) {
                 val path = Path().apply {
-                    moveTo(center.x - s * 0.30f * k, center.y + s * 0.02f * k)
-                    lineTo(center.x - s * 0.08f * k, center.y + s * 0.24f * k)
-                    lineTo(center.x + s * 0.32f * k, center.y - s * 0.20f * k)
+                    moveTo(center.x - s * 0.30f, center.y + s * 0.02f)
+                    lineTo(center.x - s * 0.08f, center.y + s * 0.24f)
+                    lineTo(center.x + s * 0.32f, center.y - s * 0.20f)
                 }
-                drawPath(path, ink.copy(alpha = check.coerceIn(0f, 1f)), style = Stroke(w * 1.15f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawPath(path, ink, style = Stroke(w * 1.15f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            } else {
+                val r = s * 0.36f
+                drawLine(ink, Offset(center.x - r, center.y), Offset(center.x + r, center.y), w, StrokeCap.Round)
+                drawLine(ink, Offset(center.x, center.y - r), Offset(center.x, center.y + r), w, StrokeCap.Round)
             }
         }
     }
 }
-
 /** Bookmark that morphs into a check with a bounce once added. */
 @Composable
 fun BookmarkButton(added: Boolean, description: String, onAdd: () -> Unit, modifier: Modifier = Modifier) {
     val interaction = remember { MutableInteractionSource() }
     val haptic = LocalHapticFeedback.current
     val c = MaterialTheme.colorScheme
-    val fill by animateColorAsState(if (added) c.primary else Color.Transparent, Motion.spec(), label = "fill")
     Box(
-        modifier.size(40.dp).squish(interaction, 0.84f).glass(CircleShape, blur = false).background(fill, CircleShape)
+        modifier.size(36.dp).squish(interaction, 0.84f).glass(CircleShape, selected = added)
             .clickable(interaction, LocalIndication.current, enabled = !added, role = Role.Button) {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onAdd()
@@ -333,8 +376,8 @@ fun BookmarkButton(added: Boolean, description: String, onAdd: () -> Unit, modif
             Icon(
                 if (a) Icons.Filled.Check else Icons.Outlined.BookmarkAdd,
                 contentDescription = if (a) "In your list" else description,
-                tint = if (a) c.onPrimary else c.onSurface,
-                modifier = Modifier.size(20.dp),
+                tint = if (a) c.onPrimaryContainer else c.onSurface,
+                modifier = Modifier.size(18.dp),
             )
         }
     }
@@ -395,25 +438,93 @@ fun ProgressBar(fraction: Float, modifier: Modifier = Modifier) {
         modifier.fillMaxWidth().height(Dimens.bar).clip(RoundedCornerShape(50))
             .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)),
     ) {
-        Box(Modifier.fillMaxHeight().fillMaxWidth(f).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.primary))
+        val c = MaterialTheme.colorScheme
+        Box(
+            Modifier.fillMaxHeight().fillMaxWidth(f).clip(RoundedCornerShape(50))
+                .background(Brush.horizontalGradient(listOf(c.primary.copy(alpha = 0.75f), c.onPrimaryContainer))),
+        )
     }
 }
 
-/** Small pill: accent when [selected], glass otherwise. */
+/** Small glass pill; tinted violet when [selected]. */
 @Composable
 fun Chip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
-    val bg by animateColorAsState(if (selected) c.primary else Color.Transparent, Motion.spec(), label = "bg")
-    val fg by animateColorAsState(if (selected) c.onPrimary else c.onSurfaceVariant, Motion.spec(), label = "fg")
+    val fg by animateColorAsState(if (selected) c.onPrimaryContainer else c.onSurfaceVariant, Motion.spec(), label = "fg")
     Box(
-        modifier.heightIn(min = 40.dp).squish(interaction).glass(RoundedCornerShape(50)).background(bg, RoundedCornerShape(50))
+        modifier.height(Dimens.control).squish(interaction).glass(RoundedCornerShape(50), selected = selected)
             .clickable(interaction, LocalIndication.current, role = Role.Tab, onClick = onClick)
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
-    ) { Text(text, style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1) }
+    ) { Text(text, style = MaterialTheme.typography.labelMedium, color = fg, maxLines = 1) }
 }
 
+/**
+ * Row of options with one liquid glass pill behind the chosen one. When the choice changes the pill slides
+ * over; its leading edge moves first and the trailing edge catches up, so it stretches like liquid.
+ */
+@Composable
+fun LiquidPillRow(
+    options: List<String>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    scrollable: Boolean = true,
+    fill: Boolean = false,
+    height: Dp = Dimens.control,
+    framed: Boolean = false,
+) {
+    val c = MaterialTheme.colorScheme
+    val density = LocalDensity.current
+    val bounds = remember(options) { mutableStateListOf<Pair<Float, Float>>().apply { repeat(options.size) { add(0f to 0f) } } }
+    val target = bounds.getOrNull(selected) ?: (0f to 0f)
+    val movingRight = remember { mutableStateOf(true) }
+    var last by remember { mutableIntStateOf(selected) }
+    if (last != selected) {
+        movingRight.value = selected > last
+        last = selected
+    }
+    val fast = spring<Float>(dampingRatio = 0.8f, stiffness = 900f)
+    val slow = spring<Float>(dampingRatio = 0.75f, stiffness = 260f)
+    val left by animateFloatAsState(target.first, if (movingRight.value) slow else fast, label = "l")
+    val right by animateFloatAsState(target.first + target.second, if (movingRight.value) fast else slow, label = "r")
+    val scroll = rememberScrollState()
+    Box(
+        modifier
+            .then(if (framed) Modifier.glass(RoundedCornerShape(50)).padding(3.dp) else Modifier)
+            .then(if (scrollable) Modifier.horizontalScroll(scroll) else Modifier),
+    ) {
+        if (right > left) {
+            Box(
+                Modifier.offset { IntOffset(left.toInt(), 0) }
+                    .width(with(density) { (right - left).toDp() }).height(height)
+                    .glass(RoundedCornerShape(50), selected = true),
+            )
+        }
+        Row(
+            if (fill) Modifier.fillMaxWidth() else Modifier,
+            horizontalArrangement = if (fill) Arrangement.SpaceEvenly else Arrangement.spacedBy(if (framed) 0.dp else Dimens.gapS),
+        ) {
+            options.forEachIndexed { i, label ->
+                val on = i == selected
+                val fg by animateColorAsState(if (on) c.onPrimaryContainer else c.onSurfaceVariant, Motion.spec(), label = "fg")
+                val interaction = remember { MutableInteractionSource() }
+                Box(
+                    Modifier
+                        .then(if (fill) Modifier.weight(1f) else Modifier)
+                        .height(height)
+                        .onPlaced { bounds[i] = it.positionInParent().x to it.size.width.toFloat() }
+                        .squish(interaction)
+                        .then(if (framed) Modifier.clip(RoundedCornerShape(50)) else Modifier.glass(RoundedCornerShape(50)))
+                        .clickable(interaction, indication = null, role = Role.Tab) { onSelect(i) }
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text(label, style = MaterialTheme.typography.labelMedium, color = fg, maxLines = 1) }
+            }
+        }
+    }
+}
 /** Tinted status label (Watching, Completed, ...). */
 @Composable
 fun StatusChip(status: String, modifier: Modifier = Modifier) {
@@ -426,7 +537,7 @@ fun StatusChip(status: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun statusStyle(status: String): Pair<String, Color> {
+fun statusStyle(status: String): Pair<String, Color> {
     val dark = isDarkTheme()
     fun pick(d: Long, l: Long) = Color(if (dark) d else l)
     return when (status) {
@@ -441,25 +552,23 @@ private fun statusStyle(status: String): Pair<String, Color> {
     }
 }
 
-/** Anime | Manga glass switch; the accent slides to the chosen side. */
+/** Anime | Manga glass switch; a liquid pill slides to the chosen side. */
 @Composable
 fun TypeToggle(selected: MediaType, onSelect: (MediaType) -> Unit, modifier: Modifier = Modifier) {
-    val c = MaterialTheme.colorScheme
-    Row(modifier.glass(RoundedCornerShape(50)).padding(3.dp)) {
-        MediaType.entries.forEach { t ->
-            val on = t == selected
-            val bg by animateColorAsState(if (on) c.primary else Color.Transparent, Motion.spec(), label = "bg")
-            val fg by animateColorAsState(if (on) c.onPrimary else c.onSurfaceVariant, Motion.spec(), label = "fg")
-            Box(
-                Modifier.clip(RoundedCornerShape(50)).background(bg)
-                    .clickable(role = Role.Tab) { onSelect(t) }
-                    .heightIn(min = 38.dp).padding(horizontal = 14.dp),
-                contentAlignment = Alignment.Center,
-            ) { Text(t.name, style = MaterialTheme.typography.labelLarge, color = fg) }
-        }
-    }
+    val haptic = LocalHapticFeedback.current
+    LiquidPillRow(
+        MediaType.entries.map { it.name },
+        MediaType.entries.indexOf(selected),
+        onSelect = {
+            if (MediaType.entries[it] != selected) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onSelect(MediaType.entries[it])
+        },
+        modifier = modifier,
+        scrollable = false,
+        framed = true,
+        height = 30.dp,
+    )
 }
-
 /** Header area: sits on the page glow, clear of the status bar and camera cut-out. */
 @Composable
 fun HeaderBand(content: @Composable ColumnScope.() -> Unit) {
@@ -478,14 +587,12 @@ fun Divider() = HorizontalDivider(color = MaterialTheme.colorScheme.outlineVaria
 fun SkeletonRows(count: Int = 6) {
     val t = rememberInfiniteTransition(label = "shimmer")
     val x by t.animateFloat(-1f, 2f, infiniteRepeatable(tween(1400, easing = LinearEasing)), label = "x")
-    val base = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
-    val hi = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.13f)
+    val hi = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
     Column(Modifier.padding(horizontal = Dimens.screen), verticalArrangement = Arrangement.spacedBy(Dimens.gapM)) {
         repeat(count) {
             Row(
-                Modifier.fillMaxWidth().height(Dimens.rowHeight).clip(RoundedCornerShape(Dimens.cardRadius))
+                Modifier.fillMaxWidth().height(Dimens.rowHeight).glass(RoundedCornerShape(Dimens.cardRadius))
                     .drawBehind {
-                        drawRect(base)
                         drawRect(
                             Brush.linearGradient(
                                 listOf(Color.Transparent, hi, Color.Transparent),
@@ -538,10 +645,7 @@ fun <T> HorizontalPicker(
 
     BoxWithConstraints(modifier.fillMaxWidth().height(56.dp)) {
         val side = (maxWidth - itemWidth) / 2
-        Box(
-            Modifier.align(Alignment.Center).size(itemWidth - 6.dp, 48.dp)
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f), RoundedCornerShape(50)),
-        )
+        Box(Modifier.align(Alignment.Center).size(itemWidth - 6.dp, 44.dp).glass(RoundedCornerShape(50), selected = true))
         LazyRow(
             state = state,
             flingBehavior = rememberSnapFlingBehavior(state),
@@ -561,7 +665,7 @@ fun <T> HorizontalPicker(
                     Text(
                         label(values[i]),
                         style = MaterialTheme.typography.titleLarge,
-                        color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (on) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.graphicsLayer { scaleX = scale; scaleY = scale },
                     )
                 }
@@ -581,7 +685,7 @@ fun ScreenHeader(
 ) {
     HeaderBand {
         Row(
-            Modifier.fillMaxWidth().height(Dimens.header).padding(horizontal = Dimens.screen),
+            Modifier.fillMaxWidth().height(56.dp).padding(horizontal = Dimens.screen),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Dimens.gapS),
         ) {
@@ -590,8 +694,7 @@ fun ScreenHeader(
                 Spacer(Modifier.width(4.dp))
             }
             Text(
-                title,
-                style = if (onBack != null) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
+                title, style = MaterialTheme.typography.titleLarge,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
@@ -621,7 +724,7 @@ fun SectionHeader(
         }
         if (action != null) {
             Text(
-                action, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+                action, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onAction)
                     .padding(horizontal = Dimens.gapS, vertical = 6.dp),
             )
@@ -672,11 +775,11 @@ fun PosterRow(content: LazyListScope.() -> Unit) {
     )
 }
 
-/** Round picture, or the first letter on a violet tint. */
+/** Round picture in a glass ring, or the first letter on tinted glass. */
 @Composable
 fun Avatar(name: String, url: String?, size: Dp, modifier: Modifier = Modifier) {
     Box(
-        modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
+        modifier.size(size).glass(CircleShape, selected = url == null).padding(if (url != null) 2.dp else 0.dp),
         contentAlignment = Alignment.Center,
     ) {
         if (url != null) {
@@ -709,13 +812,21 @@ fun ProfileBlock(name: String, picture: String?, line: String?) {
 
 /** The one search field: a glass pill under a header. */
 @Composable
-fun SearchField(value: String, onValueChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier) {
+fun SearchField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    onFocusChange: (Boolean) -> Unit = {},
+) {
     val focus = LocalFocusManager.current
     TextField(
         value = value,
         onValueChange = onValueChange,
         modifier = modifier.fillMaxWidth().padding(start = Dimens.screen, end = Dimens.screen, bottom = Dimens.gapM)
-            .glass(RoundedCornerShape(50)),
+            .heightIn(min = 52.dp)
+            .glass(RoundedCornerShape(50))
+            .onFocusChanged { onFocusChange(it.isFocused) },
         singleLine = true,
         shape = RoundedCornerShape(50),
         textStyle = MaterialTheme.typography.bodyLarge,
@@ -738,7 +849,7 @@ fun SearchField(value: String, onValueChange: (String) -> Unit, placeholder: Str
     )
 }
 
-/** The one button: solid pill (filled), accent pill, or glass pill (outline). 48dp tall. */
+/** The one button: a glass pill; [accent] tints it violet. 44dp tall. */
 @Composable
 fun PillButton(
     text: String,
@@ -752,21 +863,15 @@ fun PillButton(
     val shape = RoundedCornerShape(50)
     val c = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
-    val bg = when {
-        !filled -> Color.Transparent
-        !enabled -> c.surfaceVariant
-        accent -> c.primary
-        else -> c.onSurface
-    }
     val fg = when {
         !enabled -> c.outline
-        !filled -> c.onSurface
-        accent -> c.onPrimary
-        else -> c.surface
+        accent -> c.onPrimaryContainer
+        else -> c.onSurface
     }
     Row(
         modifier.heightIn(min = Dimens.button).squish(interaction, 0.95f)
-            .then(if (filled) Modifier.clip(shape).background(bg) else Modifier.glass(shape))
+            .glass(shape, selected = accent && enabled)
+            .then(if (filled && !accent) Modifier.background(c.onSurface.copy(alpha = 0.06f)) else Modifier)
             .clickable(interaction, LocalIndication.current, enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 20.dp),
         horizontalArrangement = Arrangement.Center,
@@ -780,7 +885,6 @@ fun PillButton(
     }
 }
 
-/** Solid rounded card. */
+/** Glass rounded card. */
 @Composable
-fun Modifier.card(): Modifier =
-    clip(RoundedCornerShape(Dimens.cardRadius)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+fun Modifier.card(): Modifier = glass(RoundedCornerShape(Dimens.cardRadius))

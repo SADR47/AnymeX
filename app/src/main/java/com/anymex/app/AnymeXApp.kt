@@ -33,7 +33,11 @@ class AnymeXApp : Application() {
     private val api by lazy { MalApi(http, auth, json) }
     private val db by lazy { AppDatabase.create(this) }
     val network by lazy { NetworkMonitor(this) }
-    val library by lazy { LibraryRepository(db, api, authStore, scope) { PushWorker.enqueue(this) } }
+    val library by lazy {
+        LibraryRepository(db, api, authStore, scope, com.anymex.app.data.DiskCache(java.io.File(cacheDir, "data"), json), json) {
+            PushWorker.enqueue(this)
+        }
+    }
 
     /** Friends data: real MAL follows only, until the backend exists. */
     val social: com.anymex.app.data.social.SocialSource by lazy {
@@ -43,8 +47,12 @@ class AnymeXApp : Application() {
     /** Which side (anime or manga) the user is on; shared by My list and Search. */
     val currentType = kotlinx.coroutines.flow.MutableStateFlow<com.anymex.app.data.MediaType?>(null)
 
+    /** Set by You (status bar tap): Library jumps to this status, then clears it. */
+    val libraryFilter = kotlinx.coroutines.flow.MutableStateFlow<com.anymex.app.data.ListFilter?>(null)
+
     suspend fun logout() {
         authStore.clear()
         library.clearLocal()
+        library.clearCache()
     }
 }

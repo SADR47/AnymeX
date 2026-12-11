@@ -28,7 +28,8 @@ import com.anymex.app.data.auth.MalAuth
 import kotlinx.coroutines.launch
 
 @Composable
-fun LoginScreen(auth: MalAuth) {
+fun LoginScreen(app: com.anymex.app.AnymeXApp) {
+    val auth = app.auth
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val error by auth.error.collectAsStateWithLifecycle()
@@ -56,6 +57,21 @@ fun LoginScreen(auth: MalAuth) {
                 enabled = auth.isConfigured,
                 accent = true,
                 modifier = Modifier.fillMaxWidth(),
+            )
+
+            Spacer(Modifier.height(12.dp))
+            com.anymex.app.ui.PillButton(
+                "Continue without account",
+                onClick = { app.scope.launch { app.authStore.startGuest() } },
+                modifier = Modifier.fillMaxWidth(),
+                filled = false,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Your list stays on this phone. You can link MyAnimeList later in Settings.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
             )
 
             val message = if (!auth.isConfigured) "This build has no MAL Client ID." else error

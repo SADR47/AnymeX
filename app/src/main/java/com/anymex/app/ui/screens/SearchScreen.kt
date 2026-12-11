@@ -1,5 +1,13 @@
 package com.anymex.app.ui.screens
 
+import com.anymex.app.data.Shelf
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+
 import com.anymex.app.ui.BookmarkButton
 import com.anymex.app.ui.LocalBarPadding
 import com.anymex.app.ui.glass
@@ -123,9 +131,13 @@ fun SearchScreen(app: AnymeXApp, onOpen: (MediaType, Long) -> Unit) {
     var lastResults by remember { mutableStateOf<List<Node>>(emptyList()) }
     val inList by remember(type) { library.idsInList(type) }.collectAsStateWithLifecycle(emptySet())
     val recent by remember(type) { app.settings.recentSearches(type) }.collectAsStateWithLifecycle(emptyList())
-    var discover by remember(type) { mutableStateOf<List<Node>?>(null) }
+    var shelves by remember(type) { mutableStateOf<List<Shelf>?>(null) }
+    var focused by remember { mutableStateOf(false) }
 
-    LaunchedEffect(type) { discover = runCatching { library.discover(type) }.getOrDefault(emptyList()) }
+    LaunchedEffect(type) {
+        shelves = library.cachedShelves(type)
+        if (shelves == null) shelves = runCatching { library.shelves(type) }.getOrDefault(emptyList())
+    }
 
     LaunchedEffect(query, type) {
         val q = query.trim()
@@ -149,8 +161,9 @@ fun SearchScreen(app: AnymeXApp, onOpen: (MediaType, Long) -> Unit) {
     val add: (Node) -> Unit = { library.add(type, it) }
 
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Discover") {
-            SearchField(query, { query = it }, "Search $noun, in English or Japanese")
+        HeaderBand {
+            Spacer(Modifier.height(Dimens.gapS))
+            SearchField(query, { query = it }, "Search $noun, in English or Japanese", onFocusChange = { focused = it })
         }
         AnimatedVisibility(state is SearchState.Loading, enter = fadeIn(), exit = fadeOut()) {
             LinearProgressIndicator(
@@ -166,13 +179,14 @@ fun SearchScreen(app: AnymeXApp, onOpen: (MediaType, Long) -> Unit) {
             modifier = Modifier.fillMaxSize(),
         ) { s ->
             when (s) {
-                SearchState.Idle -> Discover(
-                    type = type,
+                SearchState.Idle -> if (focused && query.isBlank() && recent.isNotEmpty()) Recent(
                     recent = recent,
-                    discover = discover,
-                    inList = inList,
                     onRecent = { query = it },
-                    onClearRecent = { scope.launch { app.settings.clearRecentSearches(type) } },
+                    onClear = { scope.launch { app.settings.clearRecentSearches(type) } },
+                ) else Discover(
+                    type = type,
+                    shelves = shelves,
+                    inList = inList,
                     onAdd = add,
                     onOpen = onOpen,
                     onSwitch = {
@@ -190,63 +204,65 @@ fun SearchScreen(app: AnymeXApp, onOpen: (MediaType, Long) -> Unit) {
     }
 }
 
+/** Recent searches; only shown while the search field is focused and empty. */
 @OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Recent(recent: List<String>, onRecent: (String) -> Unit, onClear: () -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        SectionHeader("Recent", action = "Clear", onAction = onClear)
+        FlowRow(
+            Modifier.padding(horizontal = Dimens.screen),
+            horizontalArrangement = Arrangement.spacedBy(Dimens.gapS),
+            verticalArrangement = Arrangement.spacedBy(Dimens.gapS),
+        ) {
+            recent.forEach { q ->
+                Row(
+                    Modifier.height(Dimens.control).glass(RoundedCornerShape(50)).clickable { onRecent(q) }.padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Filled.History, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                    Text("  $q", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun Discover(
     type: MediaType,
-    recent: List<String>,
-    discover: List<Node>?,
+    shelves: List<Shelf>?,
     inList: Set<Long>,
-    onRecent: (String) -> Unit,
-    onClearRecent: () -> Unit,
     onAdd: (Node) -> Unit,
     onOpen: (MediaType, Long) -> Unit,
     onSwitch: () -> Unit,
 ) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBarPadding.current + Dimens.section)) {
-        if (recent.isNotEmpty()) {
-            item {
+        if (shelves == null) {
+            item { Hero(emptyList(), type, inList, onAdd, onOpen) }
+            items(3) {
                 Column {
-                    SectionHeader("Recent", action = "Clear", onAction = onClearRecent)
-                    FlowRow(
-                        Modifier.padding(horizontal = Dimens.screen),
-                        horizontalArrangement = Arrangement.spacedBy(Dimens.gapS),
-                        verticalArrangement = Arrangement.spacedBy(Dimens.gapS),
-                    ) {
-                        recent.forEach { q ->
-                            Row(
-                                Modifier.glass(RoundedCornerShape(50))
-                                    .clickable { onRecent(q) }
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(
-                                    Icons.Filled.History, contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp),
-                                )
-                                Text("  $q", style = MaterialTheme.typography.labelLarge)
-                            }
+                    SectionHeader(" ")
+                    PosterRow {
+                        items(5) {
+                            Box(Modifier.width(Dimens.poster).aspectRatio(0.7f).glass(RoundedCornerShape(Dimens.coverRadius)))
                         }
                     }
                 }
             }
-        }
-        item {
-            Column {
-                SectionHeader(if (type == MediaType.Anime) "Top airing now" else "Most popular manga")
-                PosterRow {
-                    val list = discover
-                    if (list == null) {
-                        items(5) {
-                            Box(
-                                Modifier.width(Dimens.posterLarge).aspectRatio(0.7f).clip(RoundedCornerShape(Dimens.coverRadius))
-                                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)),
-                            )
-                        }
-                    } else {
-                        items(list, key = { it.id }) { n -> DiscoverCard(n, type, n.id in inList, onAdd, onOpen) }
+        } else {
+            val hero = shelves.firstOrNull()
+            if (hero != null) item { Hero(hero.items, type, inList, onAdd, onOpen) }
+            items(shelves.drop(1), key = { it.title }) { s ->
+                Column {
+                    SectionHeader(s.title)
+                    PosterRow {
+                        items(s.items, key = { it.id }) { n -> DiscoverCard(n, type, n.id in inList, onAdd, onOpen) }
                     }
                 }
+            }
+            if (shelves.isEmpty()) {
+                item { Message("Couldn't load Discover", "Check your connection and come back.") }
             }
         }
         item {
@@ -260,6 +276,67 @@ private fun Discover(
     }
 }
 
+/** Big auto-scrolling carousel of what's trending; neighbours peek in and shrink slightly. */
+@Composable
+private fun Hero(items: List<Node>, type: MediaType, inList: Set<Long>, onAdd: (Node) -> Unit, onOpen: (MediaType, Long) -> Unit) {
+    val count = items.size.coerceAtLeast(1)
+    val pager = rememberPagerState { count }
+    LaunchedEffect(items) {
+        if (items.size < 2) return@LaunchedEffect
+        while (true) {
+            delay(5000)
+            if (!pager.isScrollInProgress) {
+                pager.animateScrollToPage((pager.currentPage + 1) % items.size, animationSpec = tween(700, easing = Motion.easing))
+            }
+        }
+    }
+    Column(Modifier.padding(top = Dimens.gapS)) {
+        HorizontalPager(
+            pager,
+            contentPadding = PaddingValues(horizontal = 28.dp),
+            pageSpacing = Dimens.gapM,
+            modifier = Modifier.fillMaxWidth().height(230.dp),
+        ) { page ->
+            val off = ((pager.currentPage - page) + pager.currentPageOffsetFraction).let { kotlin.math.abs(it) }.coerceAtMost(1f)
+            val n = items.getOrNull(page)
+            Box(
+                Modifier.fillMaxSize()
+                    .graphicsLayer { val s = 1f - off * 0.07f; scaleX = s; scaleY = s; alpha = 1f - off * 0.3f }
+                    .glass(RoundedCornerShape(24.dp))
+                    .then(if (n != null) Modifier.clickable { onOpen(type, n.id) } else Modifier),
+            ) {
+                if (n != null) {
+                    Cover(n.picture?.large ?: n.cover, Modifier.fillMaxSize(), RoundedCornerShape(24.dp))
+                    Box(
+                        Modifier.fillMaxSize().background(
+                            Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f)), startY = 200f),
+                            RoundedCornerShape(24.dp),
+                        ),
+                    )
+                    Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.Bottom) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Trending", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.75f))
+                            Text(n.title, style = MaterialTheme.typography.titleLarge, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                        BookmarkButton(n.id in inList, "Add ${n.title} to Planned", { onAdd(n) }, Modifier.padding(start = Dimens.gapM))
+                    }
+                }
+            }
+        }
+        if (items.size > 1) {
+            Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.Center) {
+                items.indices.forEach { i ->
+                    val on = i == pager.currentPage
+                    val w by animateDpAsState(if (on) 18.dp else 6.dp, Motion.soft(), label = "dot")
+                    Box(
+                        Modifier.padding(horizontal = 3.dp).height(6.dp).width(w).clip(RoundedCornerShape(50))
+                            .background(if (on) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f)),
+                    )
+                }
+            }
+        }
+    }
+}
 @Composable
 private fun DiscoverCard(n: Node, type: MediaType, added: Boolean, onAdd: (Node) -> Unit, onOpen: (MediaType, Long) -> Unit) {
     Poster(n.cover, n.title, null, onClick = { onOpen(type, n.id) }, width = Dimens.posterLarge) {
@@ -297,8 +374,7 @@ private fun ResultList(
             val total = n.total(type)
             Row(
                 Modifier.stagger(stg, i).padding(horizontal = Dimens.screen).fillMaxWidth().height(Dimens.rowHeight)
-                    .clip(RoundedCornerShape(Dimens.cardRadius))
-                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.045f))
+                    .glass(RoundedCornerShape(Dimens.cardRadius))
                     .clickable { onOpen(type, n.id) }.padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

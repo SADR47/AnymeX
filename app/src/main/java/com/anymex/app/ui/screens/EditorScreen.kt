@@ -1,5 +1,10 @@
 package com.anymex.app.ui.screens
 
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+
+import com.anymex.app.ui.glass
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -202,19 +207,23 @@ fun EditorScreen(app: AnymeXApp, type: MediaType, id: Long, onClose: () -> Unit)
 
 @Composable
 private fun StatusButton(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val haptic = LocalHapticFeedback.current
     val bg by animateColorAsState(
         if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f),
         Motion.spec(200), label = "bg",
     )
     Box(
-        modifier.height(Dimens.button).clip(RoundedCornerShape(50)).background(bg)
-            .clickable(role = Role.RadioButton, onClick = onClick),
+        modifier.height(Dimens.button).glass(RoundedCornerShape(50), selected = selected)
+            .clickable(role = Role.RadioButton) {
+                if (!selected) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            },
         contentAlignment = Alignment.Center,
     ) {
         Text(
             label,
             style = MaterialTheme.typography.labelLarge,
-            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
         )
     }

@@ -1,5 +1,9 @@
 package com.anymex.app.ui.screens
 
+import com.anymex.app.ui.LiquidPillRow
+import com.anymex.app.ui.sharedCard
+import androidx.compose.material.icons.filled.CloudOff
+
 import com.anymex.app.ui.Chip
 import com.anymex.app.ui.PlusButton
 import com.anymex.app.ui.RollingNumber
@@ -171,6 +175,16 @@ fun LibraryScreen(
     val pager = rememberPagerState { ListFilter.entries.size }
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
+    val guest by app.authStore.isGuest.collectAsStateWithLifecycle(false)
+    LaunchedEffect(Unit) {
+        app.libraryFilter.collect { f ->
+            if (f != null) {
+                pager.animateScrollToPage(f.ordinal, animationSpec = Motion.spec())
+                delay(400)
+                app.libraryFilter.value = null
+            }
+        }
+    }
     val online by app.network.online.collectAsStateWithLifecycle(true)
     val syncing by library.syncing.collectAsStateWithLifecycle()
     val hasSynced by library.hasSynced.collectAsStateWithLifecycle()
@@ -207,18 +221,27 @@ fun LibraryScreen(
     }
 
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader(
-            "Library",
-            actions = {
-                IconButton(onClick = {
+        HeaderBand {
+            // No page title: the tab bar already says where you are.
+            Row(
+                Modifier.fillMaxWidth().height(56.dp).padding(horizontal = Dimens.screen),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Dimens.gapS),
+            ) {
+                TypeToggle(current, onSelect = { app.currentType.value = it })
+                Spacer(Modifier.weight(1f))
+                RoundIconButton(if (searching) Icons.Filled.Close else Icons.Filled.Search, "Search your list", {
                     searching = !searching
                     if (!searching) query = ""
-                }) { Icon(if (searching) Icons.Filled.Close else Icons.Filled.Search, contentDescription = "Search your list") }
+                })
                 Box {
-                    IconButton(onClick = { sortMenu = true }) {
-                        Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Sort and filter")
-                    }
-                    DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                    RoundIconButton(Icons.AutoMirrored.Filled.Sort, "Sort and filter", { sortMenu = true })
+                    DropdownMenu(
+                        expanded = sortMenu,
+                        onDismissRequest = { sortMenu = false },
+                        shape = RoundedCornerShape(Dimens.cardRadius),
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ) {
                         SortBy.entries.forEach { s ->
                             DropdownMenuItem(
                                 text = { Text(s.label) },
@@ -226,7 +249,7 @@ fun LibraryScreen(
                                 trailingIcon = { if (s == sort) Icon(Icons.Filled.Check, null) },
                             )
                         }
-                        HorizontalDivider()
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         DropdownMenuItem(
                             text = { Text(if (current == MediaType.Anime) "Airing only" else "Publishing only") },
                             onClick = { airingOnly = !airingOnly; sortMenu = false },
@@ -234,24 +257,16 @@ fun LibraryScreen(
                         )
                     }
                 }
-                TypeToggle(current, onSelect = { app.currentType.value = it }, modifier = Modifier.padding(start = 4.dp, end = Dimens.screen - 4.dp))
-            },
-        ) {
+            }
             AnimatedVisibility(searching, enter = expandVertically(Motion.spec()), exit = shrinkVertically(Motion.spec())) {
                 SearchField(query, { query = it }, "Search your list")
             }
-            LazyRow(
-                contentPadding = PaddingValues(start = Dimens.screen, end = Dimens.screen, bottom = Dimens.gapM),
-                horizontalArrangement = Arrangement.spacedBy(Dimens.gapS),
-            ) {
-                itemsIndexed(ListFilter.entries) { i, f ->
-                    Chip(
-                        f.label(current),
-                        selected = pager.currentPage == i,
-                        onClick = { scope.launch { pager.animateScrollToPage(i, animationSpec = Motion.spec()) } },
-                    )
-                }
-            }
+            LiquidPillRow(
+                ListFilter.entries.map { it.label(current) },
+                pager.currentPage,
+                onSelect = { i -> scope.launch { pager.animateScrollToPage(i, animationSpec = Motion.spec()) } },
+                modifier = Modifier.padding(start = Dimens.screen, end = Dimens.screen, bottom = Dimens.gapM),
+            )
         }
         AnimatedVisibility(!online, enter = expandVertically(Motion.spec()), exit = shrinkVertically(Motion.spec())) {
             Notice("Offline · changes sync when you're back online")
@@ -262,8 +277,7 @@ fun LibraryScreen(
         val shownType = current
         HorizontalPager(state = pager, beyondViewportPageCount = 1, modifier = Modifier.fillMaxSize()) { page ->
             val filter = ListFilter.entries[page]
-            val entries by remember(shownType, filter) { library.entries(shownType, filter) }
-                .collectAsStateWithLifecycle(null)
+            val entries by remember(shownType, filter) { library.entriesState(shownType, filter) }.collectAsStateWithLifecycle()
             PullToRefreshBox(isRefreshing = syncing, onRefresh = { library.sync() }, modifier = Modifier.fillMaxSize()) {
                 val raw = entries
                 val stg = rememberStagger(raw == null)
@@ -310,6 +324,7 @@ fun LibraryScreen(
                                     quick = e
                                 },
                                 onPlus = { scope.launch { library.increment(shownType, e.malId) } },
+                                unsynced = e.pendingSync && !guest,
                                 modifier = Modifier.animateItem().stagger(stg, i),
                             )
                         }
@@ -364,14 +379,14 @@ private fun EntryRow(
     onLongPress: () -> Unit,
     onPlus: () -> Unit,
     modifier: Modifier = Modifier,
+    unsynced: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val done = e.total > 0 && e.progress >= e.total
     Row(
-        modifier.padding(horizontal = Dimens.screen).fillMaxWidth().height(Dimens.rowHeight)
+        modifier.padding(horizontal = Dimens.screen).sharedCard(type, e.malId).fillMaxWidth().height(Dimens.rowHeight)
             .squish(interaction, 0.98f)
-            .clip(RoundedCornerShape(Dimens.cardRadius))
-            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.045f))
+            .glass(RoundedCornerShape(Dimens.cardRadius))
             .combinedClickable(
                 interactionSource = interaction,
                 indication = LocalIndication.current,
@@ -402,6 +417,13 @@ private fun EntryRow(
                 RollingNumber(e.progress, label.copy(fontWeight = FontWeight.Bold))
                 Text(" / ${if (e.total > 0) e.total else "?"}", style = label, color = grey)
                 Spacer(Modifier.weight(1f))
+                if (unsynced) {
+                    Icon(
+                        Icons.Filled.CloudOff, contentDescription = "Waiting to sync",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp).padding(end = 2.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                }
                 if (e.score > 0) {
                     Icon(Icons.Filled.Star, contentDescription = "Score", tint = Color(0xFFFFC857), modifier = Modifier.size(16.dp))
                     Text(" ${e.score}", style = MaterialTheme.typography.labelLarge)
@@ -412,6 +434,7 @@ private fun EntryRow(
         PlusButton(
             "Add one ${type.unit()}", onPlus,
             modifier = Modifier.padding(start = Dimens.gapM),
+            fraction = if (e.total > 0) e.progress / e.total.toFloat() else 0f,
             enabled = !done,
             completes = e.total > 0 && e.progress + 1 >= e.total,
             done = done,
@@ -459,34 +482,29 @@ private fun QuickSheet(
                     enabled = progress < max,
                     completes = e.total > 0 && progress + 1 >= e.total,
                     done = e.total > 0 && progress >= e.total,
-                    size = 52.dp,
+                    fraction = if (e.total > 0) progress / e.total.toFloat() else 0f,
+                    size = 48.dp,
                 )
             }
 
             SectionHeader("Status", inset = false)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ListFilter.entries.forEach { f ->
-                    val s = f.malStatus(type)
-                    FilterChip(selected = status == s, onClick = { status = s }, label = { Text(f.label(type)) }, colors = chipColors)
-                }
-            }
+            val statusHaptic = LocalHapticFeedback.current
+            LiquidPillRow(
+                ListFilter.entries.map { it.label(type) },
+                ListFilter.entries.indexOfFirst { it.malStatus(type) == status }.coerceAtLeast(0),
+                onSelect = {
+                    statusHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    status = ListFilter.entries[it].malStatus(type)
+                },
+            )
 
             SectionHeader("Score", inset = false)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(end = 8.dp)) {
-                items((0..10).toList()) { n ->
-                    FilterChip(
-                        selected = score == n,
-                        onClick = { score = n },
-                        label = { Text(if (n == 0) "–" else "$n") },
-                        colors = chipColors,
-                    )
-                }
-            }
+            LiquidPillRow((0..10).map { if (it == 0) "–" else "$it" }, score, onSelect = { score = it })
 
             Row(Modifier.fillMaxWidth().padding(top = Dimens.section), verticalAlignment = Alignment.CenterVertically) {
                 PillButton("Full editor", onClick = onFullEdit, filled = false)
                 Spacer(Modifier.weight(1f))
-                PillButton("Save", onClick = { onSave(status, progress, score) })
+                PillButton("Save", onClick = { onSave(status, progress, score) }, accent = true)
             }
         }
     }

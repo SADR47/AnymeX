@@ -1,5 +1,17 @@
 package com.anymex.app.data
 
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.serialization.json.Json
+import java.time.LocalDate
+
 import androidx.room.withTransaction
 import com.anymex.app.data.auth.AuthStore
 import com.anymex.app.data.auth.NotLoggedInException
@@ -43,16 +55,27 @@ fun MediaType.unit(): String = if (this == MediaType.Anime) "ep" else "ch"
 
 private fun now(): String = Instant.now().toString()
 
+private const val SHELF_AGE_MS = 6 * 60 * 60 * 1000L
+
+private fun spec(title: String, load: suspend () -> List<Node>): Pair<String, suspend () -> List<Node>> = title to load
+
 class LibraryRepository(
     private val db: AppDatabase,
     private val api: MalApi,
     private val authStore: AuthStore,
     private val scope: CoroutineScope,
+    private val cache: DiskCache,
+    private val json: Json,
     private val schedulePush: () -> Unit,
 ) {
     private val dao get() = db.entries()
     /** Every entry on both lists. */
     fun all(): Flow<List<EntryEntity>> = dao.observeAll()
+
+    /** Same as [all], kept warm so screens never start empty when they come back. */
+    val allState: StateFlow<List<EntryEntity>?> by lazy { dao.observeAll().stateIn(scope, SharingStarted.Eagerly, null) }
+
+    private suspend fun guest(): Boolean = authStore.isGuest.first()
 
     /** Someone else's public MAL anime list. */
     suspend fun userList(user: String): List<ListItem> = api.userList(user)
@@ -76,17 +99,96 @@ class LibraryRepository(
             if (filter == ListFilter.Watching) list.sortedByDescending { it.updatedAt.orEmpty() } else list
         }
 
+    private val entryStates = ConcurrentHashMap<String, StateFlow<List<EntryEntity>?>>()
+
+    /** [entries], kept warm: switching tabs or pages shows the last list at once instead of a blank. */
+    fun entriesState(type: MediaType, filter: ListFilter): StateFlow<List<EntryEntity>?> =
+        entryStates.getOrPut("${type.name}-${filter.name}") { entries(type, filter).stateIn(scope, SharingStarted.Eagerly, null) }
+
     fun entry(type: MediaType, id: Long): Flow<EntryEntity?> = dao.observeOne(type.name, id)
 
     fun idsInList(type: MediaType): Flow<Set<Long>> = dao.observeIds(type.name).map { it.toSet() }
 
     suspend fun search(type: MediaType, query: String): List<Node> = api.search(type, query)
 
-    suspend fun details(type: MediaType, id: Long): Node = api.details(type, id)
+    private val detailMem = ConcurrentHashMap<String, Node>()
+
+    /** Details already in memory (instant), or null. */
+    fun cachedDetails(type: MediaType, id: Long): Node? = detailMem["${type.name}-$id"]
+
+    /** Details saved on the phone from an earlier visit, or null. */
+    suspend fun storedDetails(type: MediaType, id: Long): Node? = withContext(Dispatchers.IO) {
+        cache.read("d-${type.name}-$id.json", Node.serializer())?.also { detailMem["${type.name}-$id"] = it }
+    }
+
+    /** Fresh details from MAL; kept in memory and on the phone. */
+    suspend fun details(type: MediaType, id: Long): Node = api.details(type, id).also { n ->
+        detailMem["${type.name}-$id"] = n
+        withContext(Dispatchers.IO) { cache.write("d-${type.name}-$id.json", Node.serializer(), n) }
+    }
 
     private val rankingCache = mutableMapOf<MediaType, List<Node>>()
     suspend fun discover(type: MediaType): List<Node> =
         rankingCache[type] ?: api.ranking(type).also { rankingCache[type] = it }
+
+    private val shelfMem = ConcurrentHashMap<MediaType, List<Shelf>>()
+
+    /** Discover shelves already loaded (memory or a recent copy on the phone), or null. */
+    suspend fun cachedShelves(type: MediaType): List<Shelf>? = shelfMem[type] ?: withContext(Dispatchers.IO) {
+        cache.read("shelves-${type.name}.json", ShelvesSerializer, SHELF_AGE_MS)?.also { shelfMem[type] = it }
+    }
+
+    /** Discover shelves from MAL rankings; cached for a few hours. Shelves that fail are left out. */
+    suspend fun shelves(type: MediaType): List<Shelf> = coroutineScope {
+        val specs: List<Pair<String, suspend () -> List<Node>>> = if (type == MediaType.Anime) {
+            val now = LocalDate.now()
+            val season = when (now.monthValue) { in 1..3 -> "winter"; in 4..6 -> "spring"; in 7..9 -> "summer"; else -> "fall" }
+            listOf(
+                spec("Trending now") { api.ranking(type, "airing", 10) },
+                spec("This season") { api.seasonal(now.year, season) },
+                spec("Top airing") { api.ranking(type, "airing") },
+                spec("Upcoming") { api.ranking(type, "upcoming") },
+                spec("Most popular") { api.ranking(type, "bypopularity") },
+                spec("All-time top") { api.ranking(type, "all") },
+            )
+        } else {
+            listOf(
+                spec("Trending now") { api.ranking(type, "bypopularity", 10) },
+                spec("Top manga") { api.ranking(type, "manga") },
+                spec("Top manhwa") { api.ranking(type, "manhwa") },
+                spec("Most popular") { api.ranking(type, "bypopularity") },
+                spec("Fan favourites") { api.ranking(type, "favorite") },
+            )
+        }
+        val shelves = specs.map { (title, load) -> async { runCatching { Shelf(title, load()) }.getOrNull() } }
+            .awaitAll().filterNotNull().filter { it.items.isNotEmpty() }
+        if (shelves.isEmpty()) throw IOException("No shelves")
+        shelfMem[type] = shelves
+        withContext(Dispatchers.IO) { cache.write("shelves-${type.name}.json", ShelvesSerializer, shelves) }
+        shelves
+    }
+
+    /** Clear cached title data and Discover; the list and login stay. */
+    fun clearCache() {
+        detailMem.clear()
+        shelfMem.clear()
+        rankingCache.clear()
+        cache.clear()
+    }
+
+    /** The whole list as a backup file (JSON). */
+    suspend fun exportBackup(): String {
+        val rows = dao.observeAll().first().filter { it.status != STATUS_REMOVED }
+        return json.encodeToString(BackupFile.serializer(), BackupFile(entries = rows.map { it.toBackup() }))
+    }
+
+    /** Restore a backup file; returns how many titles were added or updated. */
+    suspend fun importBackup(text: String): Int {
+        val file = json.decodeFromString(BackupFile.serializer(), text)
+        db.withTransaction { file.entries.forEach { dao.upsert(it.toEntity()) } }
+        schedulePush()
+        return file.entries.size
+    }
 
     private var profileCache: Me? = null
     fun cachedProfile(): Me? = profileCache
@@ -98,6 +200,12 @@ class LibraryRepository(
         _syncing.value = true
         schedulePush()
         scope.launch {
+            if (guest()) {
+                // Guest lists live on the phone only; nothing to pull.
+                _syncing.value = false
+                _hasSynced.value = true
+                return@launch
+            }
             try {
                 _error.value = null
                 // Push local edits first so the pull below doesn't bring back older values.
@@ -194,6 +302,7 @@ class LibraryRepository(
 
     /** Push every pending edit. Throws IOException on network trouble so the worker retries. */
     suspend fun pushPending() {
+        if (guest()) return
         repeat(5) {
             val rows = dao.pending()
             if (rows.isEmpty()) return

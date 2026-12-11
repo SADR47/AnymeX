@@ -7,7 +7,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-enum class ThemeMode { System, Light, Amoled }
+enum class ThemeMode { Light, Dark }
 enum class MediaType { Anime, Manga }
 
 private val Context.dataStore by preferencesDataStore(name = "settings")
@@ -18,7 +18,7 @@ class SettingsRepository(private val context: Context) {
     private fun recentKey(type: MediaType) = stringPreferencesKey("recent_${type.name}")
 
     val theme: Flow<ThemeMode> = context.dataStore.data.map { p ->
-        p[themeKey]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.System
+        p[themeKey]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.Dark
     }
 
     val defaultTab: Flow<MediaType> = context.dataStore.data.map { p ->

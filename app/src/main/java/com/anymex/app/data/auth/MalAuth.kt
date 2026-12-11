@@ -40,6 +40,9 @@ class MalAuth(
 
     val isConfigured: Boolean get() = clientId.isNotBlank()
 
+    /** For public, no-login requests (guests). */
+    val publicClientId: String? get() = clientId.ifBlank { null }
+
     suspend fun loginUri(): Uri {
         _error.value = null
         val verifier = randomString(96)

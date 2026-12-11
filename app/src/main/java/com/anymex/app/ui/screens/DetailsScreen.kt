@@ -1,5 +1,12 @@
 package com.anymex.app.ui.screens
 
+import com.anymex.app.ui.sharedCard
+import com.anymex.app.ui.appBackground
+import com.anymex.app.ui.RoundIconButton
+import com.anymex.app.ui.Motion
+import androidx.compose.animation.animateContentSize
+import androidx.compose.material.icons.filled.Remove
+
 import com.anymex.app.ui.StatusChip
 import com.anymex.app.ui.PlusButton
 import com.anymex.app.ui.RollingNumber
@@ -105,14 +112,16 @@ fun DetailsScreen(app: AnymeXApp, type: MediaType, id: Long, onBack: () -> Unit,
     val library = app.library
     val scope = rememberCoroutineScope()
     val entry by remember(type, id) { library.entry(type, id) }.collectAsStateWithLifecycle(null)
-    var node by remember { mutableStateOf<Node?>(null) }
+    // Shows what we have at once (memory, then the copy on the phone), then refreshes quietly.
+    var node by remember { mutableStateOf(library.cachedDetails(type, id)) }
     var error by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(type, id) {
+        if (node == null) node = library.storedDetails(type, id)
         try {
             node = library.details(type, id)
         } catch (_: IOException) {
-            error = "Couldn't load details. Check your connection."
+            if (node == null) error = "Couldn't load details. Check your connection."
         }
     }
 
@@ -123,14 +132,14 @@ fun DetailsScreen(app: AnymeXApp, type: MediaType, id: Long, onBack: () -> Unit,
     var recommending by remember { mutableStateOf(false) }
     if (recommending) RecommendDialog(app, title) { recommending = false }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().sharedCard(type, id).appBackground()) {
     CoverGlow(cover)
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(
             "",
             onBack = onBack,
             actions = {
-                // Recommend to a friend comes back once the friends backend can deliver it.
+                if (e != null) RoundIconButton(Icons.Filled.Edit, "Edit entry", onEdit)
             },
         )
         Column(
@@ -188,8 +197,11 @@ fun DetailsScreen(app: AnymeXApp, type: MediaType, id: Long, onBack: () -> Unit,
             }
 
             if (e != null) {
-                ProgressCard(e, type) { scope.launch { library.increment(type, id) } }
-                PillButton("Edit entry", onClick = onEdit, modifier = Modifier.fillMaxWidth(), icon = Icons.Filled.Edit)
+                ProgressCard(
+                    e, type,
+                    onPlus = { scope.launch { library.increment(type, id) } },
+                    onMinus = { library.save(type, id, e.status, e.progress - 1, e.score) },
+                )
             } else if (n != null) {
                 PillButton("Add to list", onClick = { library.add(type, n) }, modifier = Modifier.fillMaxWidth(), icon = Icons.Filled.Add, accent = true)
             }
@@ -197,7 +209,28 @@ fun DetailsScreen(app: AnymeXApp, type: MediaType, id: Long, onBack: () -> Unit,
             n?.synopsis?.takeIf { it.isNotBlank() }?.let {
                 Column {
                     SectionHeader("Synopsis", inset = false)
-                    Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f))
+                    // First paragraph only, without MAL's "[Written by ...]" credit; tap to read the rest.
+                    val paragraphs = it.split("\n").map { p -> p.trim() }
+                        .filter { p -> p.isNotBlank() && !p.startsWith("[Written by") && !p.startsWith("(Source:") }
+                    var more by remember { mutableStateOf(false) }
+                    Column(
+                        Modifier.animateContentSize(Motion.soft()).clip(RoundedCornerShape(12.dp))
+                            .clickable(enabled = paragraphs.size > 1) { more = !more },
+                    ) {
+                        Text(
+                            if (more) paragraphs.joinToString("\n\n") else paragraphs.firstOrNull().orEmpty(),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                        )
+                        if (paragraphs.size > 1) {
+                            Text(
+                                if (more) "Show less" else "Read more",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(top = Dimens.gapS),
+                            )
+                        }
+                    }
                 }
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -243,29 +276,35 @@ private fun statusName(status: String) = when (status) {
     else -> status.replace('_', ' ').replaceFirstChar { it.uppercase() }
 }
 
+/** Glass stepper: minus, the episode count rolling, and the liquid plus. */
 @Composable
-private fun ProgressCard(e: EntryEntity, type: MediaType, onPlus: () -> Unit) {
+private fun ProgressCard(e: EntryEntity, type: MediaType, onPlus: () -> Unit, onMinus: () -> Unit) {
     val done = e.total > 0 && e.progress >= e.total
+    val fraction = if (e.total > 0) e.progress / e.total.toFloat() else 0f
     Row(
-        Modifier.fillMaxWidth().glass(RoundedCornerShape(Dimens.cardRadius)).padding(Dimens.gapL),
+        Modifier.fillMaxWidth().glass(RoundedCornerShape(Dimens.cardRadius)).padding(horizontal = Dimens.gapM, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
+        RoundIconButton(Icons.Filled.Remove, "One less", onMinus, enabled = e.progress > 0)
+        Column(Modifier.weight(1f).padding(horizontal = Dimens.gapM), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val grey = MaterialTheme.colorScheme.onSurfaceVariant
                 Text(if (type == MediaType.Anime) "Episode " else "Chapter ", style = MaterialTheme.typography.bodyMedium, color = grey)
                 RollingNumber(e.progress, MaterialTheme.typography.titleMedium)
                 Text(" of ${if (e.total > 0) e.total else "?"}", style = MaterialTheme.typography.bodyMedium, color = grey)
             }
-            ProgressBar(if (e.total > 0) e.progress / e.total.toFloat() else 0f, Modifier.padding(top = Dimens.gapS))
+            ProgressBar(fraction, Modifier.padding(top = Dimens.gapS))
+            if (done) {
+                Text("Completed", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.padding(top = 6.dp))
+            }
         }
         PlusButton(
             "Add one ${type.unit()}", onPlus,
-            modifier = Modifier.padding(start = Dimens.gapL),
+            fraction = fraction,
             enabled = !done,
             completes = e.total > 0 && e.progress + 1 >= e.total,
             done = done,
-            size = 52.dp,
+            size = 48.dp,
         )
     }
 }

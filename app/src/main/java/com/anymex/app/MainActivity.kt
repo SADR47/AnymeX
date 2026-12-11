@@ -28,9 +28,10 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        preferMaxRefreshRate()
         if (savedInstanceState == null) handleAuthRedirect(intent)
         setContent {
-            val mode by app.settings.theme.collectAsStateWithLifecycle(initialValue = ThemeMode.System)
+            val mode by app.settings.theme.collectAsStateWithLifecycle(initialValue = ThemeMode.Dark)
             val dark = mode.isDark(isSystemInDarkTheme())
             DisposableEffect(dark) {
                 val style = if (dark) SystemBarStyle.dark(Color.TRANSPARENT)
@@ -53,6 +54,16 @@ class MainActivity : ComponentActivity() {
     private fun handleAuthRedirect(intent: Intent?) {
         val uri = intent?.data ?: return
         if (uri.scheme != MalAuth.REDIRECT_SCHEME) return
-        app.scope.launch { app.auth.handleRedirect(uri) }
+        app.scope.launch { if (app.auth.handleRedirect(uri)) app.library.sync() }
+    }
+
+    /** Ask for the screen's fastest mode (e.g. 120Hz); some phones hold unlisted apps at 60Hz otherwise. */
+    private fun preferMaxRefreshRate() {
+        val d = (if (android.os.Build.VERSION.SDK_INT >= 30) display else @Suppress("DEPRECATION") windowManager.defaultDisplay) ?: return
+        val cur = d.mode
+        val best = d.supportedModes
+            .filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight }
+            .maxByOrNull { it.refreshRate } ?: return
+        window.attributes = window.attributes.also { it.preferredDisplayModeId = best.modeId }
     }
 }

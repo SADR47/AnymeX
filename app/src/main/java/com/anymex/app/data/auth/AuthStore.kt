@@ -1,5 +1,8 @@
 package com.anymex.app.data.auth
 
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import kotlinx.coroutines.flow.combine
+
 import android.content.Context
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
@@ -14,6 +17,9 @@ data class Tokens(val access: String, val refresh: String, val expiresAt: Long)
 
 private val Context.authStore by preferencesDataStore(name = "auth")
 
+/** Guest profile; unlike tokens, this is included in Android backups. */
+private val Context.profileStore by preferencesDataStore(name = "profile")
+
 /** Tokens and in-flight PKCE values. Lives in app-private storage, excluded from backups. */
 class AuthStore(private val context: Context) {
     private val access = stringPreferencesKey("access_token")
@@ -25,7 +31,22 @@ class AuthStore(private val context: Context) {
 
     private val data get() = context.authStore.data
 
-    val loggedIn: Flow<Boolean> = data.map { it[refresh] != null }
+    private val guestKey = booleanPreferencesKey("guest")
+    private val guestNameKey = stringPreferencesKey("guest_name")
+
+    /** Signed in with MAL, or using the app as a guest. */
+    val loggedIn: Flow<Boolean> = combine(data, context.profileStore.data) { a, p -> a[refresh] != null || p[guestKey] == true }
+
+    /** Using the app without an account: list kept on the phone only. */
+    val isGuest: Flow<Boolean> = combine(data, context.profileStore.data) { a, p -> a[refresh] == null && p[guestKey] == true }
+    val guestName: Flow<String> = context.profileStore.data.map { it[guestNameKey] ?: "You" }
+
+    suspend fun startGuest(name: String = "You") = context.profileStore.edit {
+        it[guestKey] = true
+        it[guestNameKey] = name
+    }
+
+    suspend fun setGuestName(name: String) = context.profileStore.edit { it[guestNameKey] = name.trim().ifBlank { "You" } }
     val username: Flow<String?> = data.map { it[usernameKey] }
 
     suspend fun tokens(): Tokens? = data.first().toTokens()
@@ -59,5 +80,8 @@ class AuthStore(private val context: Context) {
 
     suspend fun saveUsername(name: String) = context.authStore.edit { it[usernameKey] = name }
 
-    suspend fun clear() = context.authStore.edit { it.clear() }
+    suspend fun clear() {
+        context.authStore.edit { it.clear() }
+        context.profileStore.edit { it.clear() }
+    }
 }

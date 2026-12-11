@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android auto-backup (API < 31): the list and settings come back on reinstall; login tokens never leave the phone. -->
+<full-backup-content>
+    <include domain="database" path="." />
+    <include domain="file" path="datastore/settings.preferences_pb" />
+    <include domain="file" path="datastore/profile.preferences_pb" />
+</full-backup-content>

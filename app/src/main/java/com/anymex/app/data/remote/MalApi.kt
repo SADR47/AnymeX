@@ -161,13 +161,28 @@ class MalApi(
     suspend fun me(): Me = json.decodeFromString(get("$BASE/users/@me?fields=anime_statistics"))
 
     /** Discover list: top airing anime, or most popular manga. */
-    suspend fun ranking(type: MediaType): List<Node> {
+    suspend fun ranking(type: MediaType): List<Node> =
+        ranking(type, if (type == MediaType.Anime) "airing" else "bypopularity")
+
+    /** A MAL ranking: all, airing, upcoming, bypopularity, favorite, manga, manhwa, ... */
+    suspend fun ranking(type: MediaType, rankingType: String, limit: Int = 20): List<Node> {
         val url = BASE.toHttpUrl().newBuilder()
             .addPathSegment(type.path)
             .addPathSegment("ranking")
-            .addQueryParameter("ranking_type", if (type == MediaType.Anime) "airing" else "bypopularity")
-            .addQueryParameter("limit", "20")
+            .addQueryParameter("ranking_type", rankingType)
+            .addQueryParameter("limit", "$limit")
             .addQueryParameter("fields", type.nodeFields)
+            .build()
+        return json.decodeFromString<SearchPage>(get(url.toString())).data.map { it.node }
+    }
+
+    /** This season's anime, most popular first. */
+    suspend fun seasonal(year: Int, season: String, limit: Int = 20): List<Node> {
+        val url = BASE.toHttpUrl().newBuilder()
+            .addPathSegments("anime/season/$year/$season")
+            .addQueryParameter("sort", "anime_num_list_users")
+            .addQueryParameter("limit", "$limit")
+            .addQueryParameter("fields", MediaType.Anime.nodeFields)
             .build()
         return json.decodeFromString<SearchPage>(get(url.toString())).data.map { it.node }
     }
@@ -248,7 +263,14 @@ class MalApi(
     private suspend fun get(url: String): String = execute { it.url(url) }
 
     private suspend fun execute(build: (Request.Builder) -> Request.Builder): String = withContext(Dispatchers.IO) {
-        val token = auth.accessToken() ?: throw NotLoggedInException()
+        // Guests have no token: public endpoints (search, details, rankings) work with the app's client ID.
+        val token = auth.accessToken() ?: run {
+            val id = auth.publicClientId ?: throw NotLoggedInException()
+            return@withContext http.newCall(build(Request.Builder()).header("X-MAL-CLIENT-ID", id).build()).execute().use {
+                if (!it.isSuccessful) throw HttpStatusException(it.code)
+                it.body!!.string()
+            }
+        }
         var resp = call(build, token)
         if (resp.code == 401) {
             resp.close()

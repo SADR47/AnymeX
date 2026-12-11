@@ -121,7 +121,7 @@ private fun rememberCovers(app: AnymeXApp, wanted: List<Pair<MediaType, Long>>):
 }
 
 @Composable
-fun FriendsScreen(app: AnymeXApp, onOpen: (MediaType, Long) -> Unit, onFriend: (String) -> Unit) {
+fun FriendsScreen(app: AnymeXApp, onBack: () -> Unit, onOpen: (MediaType, Long) -> Unit, onFriend: (String) -> Unit) {
     val social = app.social
     val context = LocalContext.current
     val friends by remember { social.friends() }.collectAsStateWithLifecycle(emptyList())
@@ -145,6 +145,7 @@ fun FriendsScreen(app: AnymeXApp, onOpen: (MediaType, Long) -> Unit, onFriend: (
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(
             "Friends",
+            onBack = onBack,
             actions = {
                 IconButton(onClick = {
                     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, INVITE_TEXT)

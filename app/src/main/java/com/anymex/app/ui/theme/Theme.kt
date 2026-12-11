@@ -25,7 +25,7 @@ private val DarkColors = darkColorScheme(
     primary = Violet,
     onPrimary = Color(0xFF120F2E),
     primaryContainer = Color(0xFF2A2552),
-    onPrimaryContainer = Color(0xFFDAD4FF),
+    onPrimaryContainer = Color(0xFFD4CCFF),
     secondary = Color(0xFFC9CBD6),
     onSecondary = Color(0xFF0E1016),
     secondaryContainer = Color(0xFF232836),
@@ -128,14 +128,9 @@ private val AppTypography = Typography(
 fun AnymeXTheme(mode: ThemeMode, content: @Composable () -> Unit) {
     val colors = when (mode) {
         ThemeMode.Light -> LightColors
-        ThemeMode.Amoled -> AmoledColors
-        ThemeMode.System -> if (isSystemInDarkTheme()) DarkColors else LightColors
+        ThemeMode.Dark -> AmoledColors
     }
     MaterialTheme(colorScheme = colors, typography = AppTypography, content = content)
 }
 
-fun ThemeMode.isDark(systemDark: Boolean): Boolean = when (this) {
-    ThemeMode.Light -> false
-    ThemeMode.Amoled -> true
-    ThemeMode.System -> systemDark
-}
+fun ThemeMode.isDark(@Suppress("UNUSED_PARAMETER") systemDark: Boolean = false): Boolean = this == ThemeMode.Dark
