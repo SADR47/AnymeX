@@ -142,6 +142,7 @@ import com.anymex.app.ui.TypeToggle
 import com.anymex.app.ui.sharedCover
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -441,6 +442,10 @@ private fun StatusStrip(options: List<String>, pager: PagerState, onSelect: (Int
         return (l1 + (l2 - l1) * f) to (w1 + (w2 - w1) * f)
     }
 
+    // A light tick each time the status changes (swipe, tap or slide).
+    val haptics = rememberHaptics()
+    LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.drop(1).collect { haptics.tick() } }
+
     // Keep the highlighted status centred, so the end ones slide into view as you go.
     LaunchedEffect(viewport) {
         snapshotFlow { position to bounds.toList() }.collect { (p, _) ->
@@ -494,6 +499,7 @@ private fun StatusStrip(options: List<String>, pager: PagerState, onSelect: (Int
                         },
                         onEnd = { slid = -1 },
                         onCancel = { slid = -1 },
+                        onSwipe = { d -> onSelect((pager.currentPage + d).coerceIn(0, options.lastIndex)) },
                     ),
                 horizontalArrangement = Arrangement.SpaceEvenly,
             ) {

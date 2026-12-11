@@ -54,6 +54,7 @@ fun SettingsScreen(app: AnymeXApp, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val theme by settings.theme.collectAsStateWithLifecycle(ThemeMode.Dark)
     val tab by settings.defaultTab.collectAsStateWithLifecycle(MediaType.Anime)
+    val hapticsOn by settings.haptics.collectAsStateWithLifecycle(true)
     val guest by app.authStore.isGuest.collectAsStateWithLifecycle(false)
     val guestName by app.authStore.guestName.collectAsStateWithLifecycle("You")
     val username by app.authStore.username.collectAsStateWithLifecycle(null)
@@ -108,6 +109,13 @@ fun SettingsScreen(app: AnymeXApp, onBack: () -> Unit) {
                     LiquidPillRow(
                         MediaType.entries.map { it.name }, MediaType.entries.indexOf(tab),
                         onSelect = { scope.launch { settings.setDefaultTab(MediaType.entries[it]) } },
+                        scrollable = false, framed = true, height = 30.dp,
+                    )
+                }
+                ChoiceRow(Icons.Rounded.Vibration, "Haptics") {
+                    LiquidPillRow(
+                        listOf("Off", "On"), if (hapticsOn) 1 else 0,
+                        onSelect = { scope.launch { settings.setHaptics(it == 1) } },
                         scrollable = false, framed = true, height = 30.dp,
                     )
                 }

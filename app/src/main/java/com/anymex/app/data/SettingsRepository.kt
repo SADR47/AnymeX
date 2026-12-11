@@ -15,6 +15,7 @@ private val Context.dataStore by preferencesDataStore(name = "settings")
 class SettingsRepository(private val context: Context) {
     private val themeKey = stringPreferencesKey("theme")
     private val defaultTabKey = stringPreferencesKey("default_tab")
+    private val hapticsKey = androidx.datastore.preferences.core.booleanPreferencesKey("haptics")
     private fun recentKey(type: MediaType) = stringPreferencesKey("recent_${type.name}")
 
     val theme: Flow<ThemeMode> = context.dataStore.data.map { p ->
@@ -23,6 +24,13 @@ class SettingsRepository(private val context: Context) {
 
     val defaultTab: Flow<MediaType> = context.dataStore.data.map { p ->
         p[defaultTabKey]?.let { runCatching { MediaType.valueOf(it) }.getOrNull() } ?: MediaType.Anime
+    }
+
+    /** Little vibrations on taps and changes; on unless switched off. */
+    val haptics: Flow<Boolean> = context.dataStore.data.map { p -> p[hapticsKey] ?: true }
+
+    suspend fun setHaptics(on: Boolean) {
+        context.dataStore.edit { it[hapticsKey] = on }
     }
 
     fun recentSearches(type: MediaType): Flow<List<String>> = context.dataStore.data.map { p ->

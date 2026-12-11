@@ -35,6 +35,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             val mode by app.settings.theme.collectAsStateWithLifecycle(initialValue = ThemeMode.Dark)
             val dark = mode.isDark(isSystemInDarkTheme())
+            val hapticsOn by app.settings.haptics.collectAsStateWithLifecycle(initialValue = true)
+            androidx.compose.runtime.SideEffect { com.anymex.app.ui.Haptics.enabled = hapticsOn }
             DisposableEffect(dark) {
                 val style = if (dark) SystemBarStyle.dark(Color.TRANSPARENT)
                 else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)

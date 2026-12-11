@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import kotlinx.coroutines.flow.collectLatest
@@ -379,23 +380,33 @@ private fun GlassTabBar(
     position: Float,
     selected: Int,
     onOpen: (Int) -> Unit,
-    @Suppress("UNUSED_PARAMETER") onSwipe: (Int) -> Unit,
+    onSwipe: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val c = MaterialTheme.colorScheme
     // Hold and slide: while a finger drags along the bar, the pill follows it (in tab units); letting go opens that tab.
     var dragPos by remember { mutableStateOf<Float?>(null) }
     val open by androidx.compose.runtime.rememberUpdatedState(onOpen)
+    val swipe by androidx.compose.runtime.rememberUpdatedState(onSwipe)
+    val haptics = rememberHaptics()
     BoxWithConstraints(
         modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp).contentWidth(440.dp)
             .height(68.dp).glass(RoundedCornerShape(34.dp), blur = true)
+            // A quick swipe along the bar moves one tab; press and hold, then slide, to pick any tab.
+            .pointerInput(Unit) {
+                var travel = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { travel = 0f },
+                    onDragEnd = { if (abs(travel) > 40.dp.toPx()) swipe(if (travel < 0) 1 else -1) },
+                ) { _, amount -> travel += amount }
+            }
             .pointerInput(Unit) {
                 val inset = 6.dp.toPx()
                 fun at(x: Float): Float {
                     val unit = (size.width - inset * 2) / tabs.size
                     return ((x - inset) / unit - 0.5f).coerceIn(0f, (tabs.size - 1).toFloat())
                 }
-                detectHorizontalDragGestures(
+                detectDragGesturesAfterLongPress(
                     onDragStart = { dragPos = at(it.x) },
                     onDragEnd = {
                         dragPos?.let { open(kotlin.math.round(it).toInt()) }
@@ -410,6 +421,7 @@ private fun GlassTabBar(
         val dragging = dragPos
         val shown = dragging ?: position
         val pick = dragging?.let { kotlin.math.round(it).toInt() } ?: selected
+        LaunchedEffect(pick) { if (dragging != null) haptics.tick() }
         val frac = shown - floor(shown)
         val stretch = 1f + (if (frac < 0.5f) frac else 1f - frac) * 0.5f
         Box(

@@ -136,12 +136,27 @@ val MaxContentWidth = 720.dp
 /** Centres content and caps its width (landscape, tablets). */
 fun Modifier.contentWidth(max: Dp = MaxContentWidth): Modifier = fillMaxWidth().wrapContentWidth().widthIn(max = max)
 
-/** Haptics are switched off app-wide (they felt inconsistent across phones); call sites stay for later. */
-class Haptics(@Suppress("unused") private val view: android.view.View) {
-    fun tick() {}
-    fun tap() {}
-    fun confirm() {}
-    fun heavy() {}
+/**
+ * Small vibrations, using Android's own feedback types so each phone plays them the way its maker tuned them
+ * (and they follow the phone's touch-feedback setting). [enabled] mirrors the Haptics switch in Settings.
+ */
+class Haptics(private val view: android.view.View) {
+    /** A selection moved (pill, tab, status). */
+    fun tick() = play(android.view.HapticFeedbackConstants.CLOCK_TICK)
+    /** A button press. */
+    fun tap() = play(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+    /** Something was saved or added. */
+    fun confirm() = play(if (android.os.Build.VERSION.SDK_INT >= 30) android.view.HapticFeedbackConstants.CONFIRM else android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+    /** Long press, or finishing a title. */
+    fun heavy() = play(android.view.HapticFeedbackConstants.LONG_PRESS)
+
+    private fun play(type: Int) {
+        if (enabled) view.performHapticFeedback(type)
+    }
+
+    companion object {
+         var enabled = true
+    }
 }
 
 @Composable
@@ -261,8 +276,8 @@ fun isDarkTheme(): Boolean = MaterialTheme.colorScheme.background.luminance() < 
 fun Modifier.appBackground(): Modifier {
     val c = MaterialTheme.colorScheme
     val dark = isDarkTheme()
-    val glow = c.primary.copy(alpha = if (dark) 0.16f else 0.10f)
-    val warm = c.tertiary.copy(alpha = if (dark) 0.07f else 0.05f)
+    val glow = c.primary.copy(alpha = if (dark) 0.05f else 0.04f)
+    val warm = Color.Transparent
     return background(c.background).drawBehind {
         drawRect(Brush.radialGradient(listOf(glow, Color.Transparent), Offset(size.width * 0.1f, 0f), size.width * 1.1f))
         drawRect(Brush.radialGradient(listOf(warm, Color.Transparent), Offset(size.width, size.height * 0.6f), size.width))
@@ -275,10 +290,17 @@ fun Modifier.appBackground(): Modifier {
  * With [blur], content behind it is frosted (Android 12+, plain tint before that).
  */
 @Composable
-fun Modifier.glass(shape: Shape, blur: Boolean = false, selected: Boolean = false): Modifier {
+fun Modifier.glass(shape: Shape, blur: Boolean = false, selected: Boolean = false, floating: Boolean = blur): Modifier {
     val dark = isDarkTheme()
     val c = MaterialTheme.colorScheme
-    val base = if (dark) Color(0xFF1A1D29).copy(alpha = 0.55f) else Color.White.copy(alpha = 0.62f)
+    // Quiet boxes: things that sit in the page get only a faint fill (no edge, no sheen) so they blend in.
+    // Real glass is kept for what floats above content: the tab bar, the undo bar, buttons over covers.
+    if (!floating) {
+        val fill = if (dark) Color.White.copy(alpha = 0.055f) else Color.White.copy(alpha = 0.8f)
+        val tint = if (selected) c.primary.copy(alpha = if (dark) 0.14f else 0.10f).compositeOver(fill) else fill
+        return clip(shape).background(tint)
+    }
+    val base = if (dark) Color(0xFF1C1C20).copy(alpha = 0.6f) else Color.White.copy(alpha = 0.62f)
     val tint = if (selected) c.primary.copy(alpha = if (dark) 0.22f else 0.16f).compositeOver(base) else base
     val top = when {
         selected -> c.primary.copy(alpha = 0.55f)
@@ -543,7 +565,7 @@ fun BookmarkButton(added: Boolean, description: String, onAdd: () -> Unit, modif
     val haptics = rememberHaptics()
     val c = MaterialTheme.colorScheme
     Box(
-        modifier.size(36.dp).squish(interaction, 0.84f).glass(CircleShape, selected = added)
+        modifier.size(36.dp).squish(interaction, 0.84f).glass(CircleShape, selected = added, floating = true)
             .clickable(interaction, LocalIndication.current, enabled = !added, role = Role.Button) {
                 haptics.confirm()
                 onAdd()
@@ -701,8 +723,8 @@ fun LiquidPillRow(
         }
         Row(
             (if (fill) Modifier.fillMaxWidth() else Modifier).holdAndSlide(
-                afterLongPress = scrollable,
-                onSlide = { x -> val i = nearestIndex(bounds, x); if (i != selected) onSelect(i) },
+                onSlide = { x -> val i = nearestIndex(bounds, x); if (i != selected) { haptics.tick(); onSelect(i) } },
+                onSwipe = if (scrollable) null else { d -> val i = (selected + d).coerceIn(0, options.lastIndex); if (i != selected) { haptics.tick(); onSelect(i) } },
             ),
             horizontalArrangement = if (fill) Arrangement.SpaceEvenly else Arrangement.spacedBy(if (framed) 0.dp else Dimens.gapS),
         ) {
@@ -1110,28 +1132,19 @@ fun TopInset() {
 }
 
 /**
- * The one pill look, for every pill in the app: a faint fill that sits in the glass instead of on top of it,
- * a hairline edge and a soft sheen. [selected] tints it with the accent and gives it a gentle glow.
+ * The one pill look, for every pill in the app: a faint fill with no edge, so it sits in the page instead of on
+ * top of it. [selected] glows soft white (ink in light mode).
  */
 @Composable
 fun Modifier.pill(selected: Boolean = false, shape: Shape = RoundedCornerShape(50)): Modifier {
     val dark = isDarkTheme()
     val c = MaterialTheme.colorScheme
     val fill = when {
-        selected -> c.primary.copy(alpha = if (dark) 0.20f else 0.14f)
+        selected -> c.primary.copy(alpha = if (dark) 0.16f else 0.10f)
         dark -> Color.White.copy(alpha = 0.06f)
         else -> Color.Black.copy(alpha = 0.045f)
     }
-    val edge = when {
-        selected -> c.primary.copy(alpha = if (dark) 0.32f else 0.26f)
-        dark -> Color.White.copy(alpha = 0.07f)
-        else -> Color.Black.copy(alpha = 0.06f)
-    }
-    val sheen = if (selected) c.onPrimaryContainer.copy(alpha = if (dark) 0.10f else 0.20f)
-    else Color.White.copy(alpha = if (dark) 0.035f else 0.30f)
     return clip(shape).background(fill)
-        .drawBehind { drawRect(Brush.verticalGradient(listOf(sheen, Color.Transparent), endY = size.height * 0.6f)) }
-        .border(0.75.dp, edge, shape)
 }
 
 /** The groove a group of pills sits in (status bar, Anime | Manga): slightly darker than the page, no edge. */
@@ -1146,35 +1159,40 @@ fun nearestIndex(bounds: List<Pair<Float, Float>>, x: Float): Int =
     bounds.indices.minByOrNull { kotlin.math.abs(x - (bounds[it].first + bounds[it].second / 2f)) } ?: 0
 
 /**
- * Hold and slide: press on a group of pills and drag along it; [onSlide] gets the finger's x as it moves,
- * [onEnd] where it was let go. With [afterLongPress] (rows that also scroll sideways) it starts after a hold.
+ * Press, hold for a moment, then slide along a group of pills: [onSlide] gets the finger's x as it moves,
+ * [onEnd] where it was let go. A quick swipe (no hold) is left alone, or goes to [onSwipe] (-1 = previous,
+ * 1 = next) when given, so swiping still swipes.
  */
 @Composable
 fun Modifier.holdAndSlide(
-    afterLongPress: Boolean = false,
     onSlide: (Float) -> Unit,
     onEnd: (Float) -> Unit = {},
     onCancel: () -> Unit = {},
+    onSwipe: ((Int) -> Unit)? = null,
 ): Modifier {
     val slide by rememberUpdatedState(onSlide)
     val end by rememberUpdatedState(onEnd)
     val cancel by rememberUpdatedState(onCancel)
-    return pointerInput(afterLongPress) {
-        var last = 0f
-        if (afterLongPress) {
+    val swipe by rememberUpdatedState(onSwipe)
+    val swipeable = onSwipe != null
+    return this
+        .then(
+            if (swipeable) Modifier.pointerInput(Unit) {
+                var travel = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { travel = 0f },
+                    onDragEnd = { if (kotlin.math.abs(travel) > 40.dp.toPx()) swipe?.invoke(if (travel < 0) 1 else -1) },
+                ) { _, amount -> travel += amount }
+            } else Modifier,
+        )
+        .pointerInput(Unit) {
+            var last = 0f
             detectDragGesturesAfterLongPress(
                 onDragStart = { last = it.x; slide(it.x) },
                 onDragEnd = { end(last) },
                 onDragCancel = { cancel() },
             ) { change, _ -> last = change.position.x; slide(last) }
-        } else {
-            detectHorizontalDragGestures(
-                onDragStart = { last = it.x; slide(it.x) },
-                onDragEnd = { end(last) },
-                onDragCancel = { cancel() },
-            ) { change, _ -> last = change.position.x; slide(last) }
         }
-    }
 }
 
 /**
