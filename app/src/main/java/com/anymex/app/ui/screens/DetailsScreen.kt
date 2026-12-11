@@ -400,7 +400,6 @@ private fun ProgressCard(e: EntryEntity, type: MediaType, onPlus: () -> Unit, on
             enabled = !done,
             completes = e.total > 0 && e.progress + 1 >= e.total,
             done = done,
-            size = 48.dp,
         )
     }
 }

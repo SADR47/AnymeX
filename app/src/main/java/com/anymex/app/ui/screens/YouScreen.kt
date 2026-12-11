@@ -60,6 +60,12 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import java.util.Locale
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.ui.graphics.Color
@@ -165,13 +171,6 @@ fun YouScreen(
                 StatusList(manga, MediaType.Manga) { openStatus(MediaType.Manga, it) }
             }
         }
-        val scores = all.filter { it.score > 0 }
-        if (scores.isNotEmpty()) {
-            item {
-                SectionHeader("Your Scores", trailing = "${scores.size} Rated")
-                ScoreSpread(scores.groupingBy { it.score }.eachCount())
-            }
-        }
         if (genres.isNotEmpty()) {
             item {
                 SectionHeader("Top Genres")
@@ -183,7 +182,7 @@ fun YouScreen(
 
 private fun meanText(v: Double) = if (v > 0) String.format(Locale.US, "%.2f", v) else "–"
 
-/** Your page: friends, and badges you earn from your list. */
+/** Your page: friends, and your Journey — what you finished, year by year. */
 @Composable
 fun ProfileScreen(
     app: AnymeXApp,
@@ -197,9 +196,7 @@ fun ProfileScreen(
     val allOrNull by library.allState.collectAsStateWithLifecycle()
     val all = allOrNull.orEmpty().filter { it.status != STATUS_REMOVED }
     val friends by remember { app.social.friends() }.collectAsStateWithLifecycle(emptyList())
-    val genreSets = rememberCompletedGenres(app, all)
-    val badges = remember(all, you.episodes, you.days, genreSets) { buildBadges(all, you, genreSets) }
-    val earned = badges.count { it.level > 0 }
+    val years = remember(all) { journey(all) }
 
     LazyColumn(
         Modifier.fillMaxSize().contentWidth(),
@@ -233,7 +230,7 @@ fun ProfileScreen(
                     }
                     Icon(
                         Icons.AutoMirrored.Rounded.KeyboardArrowRight, null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(Dimens.glyphL),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(Dimens.glyph),
                     )
                 }
             } else {
@@ -264,16 +261,24 @@ fun ProfileScreen(
                 }
             }
         }
-        item { SectionHeader("Badges", trailing = "$earned of ${badges.size}") }
-        // Two badges per row.
-        items(badges.chunked(2)) { pair ->
-            Row(
-                Modifier.padding(horizontal = Dimens.screen).padding(bottom = Dimens.gapS),
-                horizontalArrangement = Arrangement.spacedBy(Dimens.gapS),
-            ) {
-                pair.forEach { b -> BadgeTile(b, Modifier.weight(1f)) }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
+        item {
+            SectionHeader("Journey")
+            Text(
+                "What you completed, by the year you marked it done.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = Dimens.screen, end = Dimens.screen, bottom = Dimens.gapM),
+            )
+            if (years.isEmpty()) {
+                Text(
+                    "Finish something and it shows up here.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = Dimens.screen),
+                )
             }
+        }
+        itemsIndexed(years, key = { _, y -> y.year }) { i, y ->
+            JourneyYear(y, first = i == 0, last = i == years.lastIndex, onOpen = onOpen)
         }
     }
 }
@@ -304,90 +309,61 @@ private fun rememberGenreCounts(app: AnymeXApp, all: List<EntryEntity>): List<Pa
     }
 }
 
-/** Distinct genres among finished titles, for the Explorer badge. */
+private class JourneyYearData(val year: Int, val items: List<EntryEntity>) {
+    val anime = items.count { it.type == MediaType.Anime.name }
+    val manga = items.size - anime
+}
+
+private fun journey(all: List<EntryEntity>): List<JourneyYearData> {
+    val zone = java.time.ZoneId.systemDefault()
+    return all.filter { it.status == "completed" }
+        .mapNotNull { e -> Progress.parseTime(e.updatedAt)?.let { it.atZone(zone).year to e } }
+        .groupBy({ it.first }, { it.second })
+        .map { (year, list) -> JourneyYearData(year, list.sortedByDescending { it.updatedAt.orEmpty() }) }
+        .sortedByDescending { it.year }
+}
+
+/** One year on the timeline: a dot on the line, the year, what you finished, and their covers. */
 @Composable
-private fun rememberCompletedGenres(app: AnymeXApp, all: List<EntryEntity>): Set<String> {
-    val done = remember(all) { all.filter { it.status == "completed" } }
-    val map = rememberGenreMap(app, done)
-    return remember(map) { map.values.flatten().toSet() }
-}
-
-/** A badge with up to three tiers (bronze, silver, gold); [level] is how many tiers are reached. */
-private class BadgeInfo(
-    val name: String,
-    val what: String,
-    val icon: androidx.compose.ui.graphics.vector.ImageVector,
-    val value: Int,
-    val tiers: List<Int>,
-) {
-    val level = tiers.count { value >= it }
-    val next: Int? = tiers.getOrNull(level)
-}
-
-private fun buildBadges(all: List<EntryEntity>, you: You, genres: Set<String>): List<BadgeInfo> {
-    val done = all.filter { it.status == "completed" }
-    val doneAnime = done.count { it.type == MediaType.Anime.name }
-    val doneManga = done.count { it.type == MediaType.Manga.name }
-    val chapters = all.filter { it.type == MediaType.Manga.name }.sumOf { it.progress }
-    val longest = done.maxOfOrNull { it.total } ?: 0
-    return listOf(
-        BadgeInfo("Finisher", "Titles completed", Icons.Rounded.EmojiEvents, done.size, listOf(10, 50, 100)),
-        BadgeInfo("Binger", "Episodes watched", Icons.Rounded.Movie, you.episodes, listOf(100, 1000, 5000)),
-        BadgeInfo("Page Turner", "Chapters read", Icons.AutoMirrored.Rounded.MenuBook, chapters, listOf(100, 1000, 5000)),
-        BadgeInfo("Long Haul", "Longest series finished", Icons.Rounded.Timeline, longest, listOf(50, 100, 500)),
-        BadgeInfo("Critic", "Titles rated", Icons.Rounded.Star, all.count { it.score > 0 }, listOf(10, 50, 150)),
-        BadgeInfo("Explorer", "Genres finished", Icons.Rounded.Explore, genres.size, listOf(5, 10, 15)),
-        BadgeInfo("Time Traveller", "Days watched", Icons.Rounded.Schedule, you.days.toInt(), listOf(7, 30, 100)),
-        BadgeInfo("Both Worlds", "Anime and manga finished", Icons.Rounded.AutoAwesome, minOf(doneAnime, doneManga), listOf(1, 10, 25)),
-    )
-}
-
-private val tierNames = listOf("Bronze", "Silver", "Gold")
-private val tierColors = listOf(Color(0xFFD29A6C), Color(0xFFC9CDD6), Color(0xFFF2CF6B))
-
-@Composable
-private fun BadgeTile(b: BadgeInfo, modifier: Modifier) {
-    val c = MaterialTheme.colorScheme
-    val tint = if (b.level > 0) tierColors[b.level - 1] else c.outline
-    Column(modifier.glass(RoundedCornerShape(Dimens.cardRadius)).padding(Dimens.gapM)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(Dimens.icon).clip(CircleShape).background(tint.copy(alpha = if (b.level > 0) 0.18f else 0.08f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(b.icon, null, tint = tint, modifier = Modifier.size(Dimens.glyph))
-            }
-            Column(Modifier.padding(start = Dimens.gapS).weight(1f)) {
-                Text(
-                    b.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    color = if (b.level > 0) c.onSurface else c.onSurfaceVariant,
-                )
-                Text(
-                    if (b.level > 0) tierNames[b.level - 1] else "Locked",
-                    style = MaterialTheme.typography.labelSmall, color = tint,
-                )
-            }
-        }
-        Text(
-            b.what, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = Dimens.gapS),
-        )
-        val target = b.next ?: b.tiers.last()
-        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(50)).background(c.onSurface.copy(alpha = 0.08f))) {
-                Box(
-                    Modifier.fillMaxHeight().fillMaxWidth((b.value.toFloat() / target).coerceIn(0f, 1f))
-                        .clip(RoundedCornerShape(50)).background(tint.copy(alpha = 0.8f)),
-                )
-            }
+private fun JourneyYear(y: JourneyYearData, first: Boolean, last: Boolean, onOpen: (MediaType, Long) -> Unit) {
+    val line = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+    val dot = MaterialTheme.colorScheme.onPrimaryContainer
+    // The line and dot are drawn on the row itself (a poster row can't be asked for its height in advance).
+    Row(
+        Modifier.fillMaxWidth().padding(start = Dimens.screen).drawBehind {
+                val x = 10.dp.toPx()
+                val dotY = 12.dp.toPx()
+                if (!first) drawLine(line, Offset(x, 0f), Offset(x, dotY), 2.dp.toPx())
+                if (!last) drawLine(line, Offset(x, dotY), Offset(x, size.height), 2.dp.toPx())
+                drawCircle(dot.copy(alpha = 0.25f), 8.dp.toPx(), Offset(x, dotY))
+                drawCircle(dot, 4.dp.toPx(), Offset(x, dotY))
+            },
+    ) {
+        Spacer(Modifier.width(20.dp))
+        Column(Modifier.weight(1f).padding(start = Dimens.gapM, bottom = Dimens.section)) {
+            Text("${y.year}", style = MaterialTheme.typography.titleLarge)
             Text(
-                if (b.next == null) "Done" else "${minOf(b.value, target)} / $target",
-                style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant,
-                modifier = Modifier.padding(start = Dimens.gapS),
+                listOfNotNull(
+                    "${y.items.size} Finished",
+                    if (y.anime > 0 && y.manga > 0) "${y.anime} Anime · ${y.manga} Manga" else null,
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = Dimens.gapM),
             )
+            LazyRow(
+                contentPadding = PaddingValues(end = Dimens.screen),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.gapS),
+            ) {
+                items(y.items, key = { "${it.type}-${it.malId}" }) { e ->
+                    val t = runCatching { MediaType.valueOf(e.type) }.getOrDefault(MediaType.Anime)
+                    Poster(e.cover, e.title, null, onClick = { onOpen(t, e.malId) }, width = 84.dp)
+                }
+            }
         }
     }
 }
+
 
 
 /** Name, picture and totals: MAL's own numbers when signed in, worked out from the list for guests. */
@@ -455,11 +431,79 @@ private fun StatRow(stats: List<Pair<String, String>>) {
     }
 }
 
-/** One status per line with its count and a thin bar; tap a status to open it in My list. */
+/**
+ * Your list as a ring split by status, the total in the middle, and a legend beside it.
+ * Tap a status (in the ring or the legend) to open it in My list.
+ */
 @Composable
 private fun StatusList(entries: List<EntryEntity>, type: MediaType, onStatus: (ListFilter) -> Unit) {
-    val rows = ListFilter.entries.map { f -> Triple(f.label(type), entries.count { it.status == f.malStatus(type) }, statusStyle(f.malStatus(type)).second) }
-    BarList(rows, onClick = { i -> onStatus(ListFilter.entries[i]) })
+    val c = MaterialTheme.colorScheme
+    val parts = ListFilter.entries.map { f ->
+        val s = f.malStatus(type)
+        Triple(f, entries.count { it.status == s }, statusStyle(s).let { it.first to it.second })
+    }
+    val total = parts.sumOf { it.second }.coerceAtLeast(1)
+    // Grow the ring in once, the first time it shows.
+    val sweep = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { sweep.animateTo(1f, tween(700, easing = Motion.easing)) }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = Dimens.screen, vertical = Dimens.gapM),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(132.dp).pointerInput(parts) {
+                detectTapGestures { p ->
+                    // Which slice was tapped, by its angle from the top.
+                    val dx = p.x - size.width / 2f
+                    val dy = p.y - size.height / 2f
+                    var a = Math.toDegrees(kotlin.math.atan2(dy.toDouble(), dx.toDouble())).toFloat() + 90f
+                    if (a < 0) a += 360f
+                    var acc = 0f
+                    for ((f, n, _) in parts) {
+                        acc += n * 360f / total
+                        if (n > 0 && a <= acc) { onStatus(f); break }
+                    }
+                }
+            },
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                val w = 14.dp.toPx()
+                val box = Size(size.width - w, size.height - w)
+                val tl = Offset(w / 2, w / 2)
+                drawArc(c.onSurface.copy(alpha = 0.06f), 0f, 360f, false, tl, box, style = Stroke(w))
+                val gap = if (parts.count { it.second > 0 } > 1) 3f else 0f
+                var start = -90f
+                parts.forEach { (_, n, style) ->
+                    if (n == 0) return@forEach
+                    val full = n * 360f / total
+                    val s = (full - gap).coerceAtLeast(0.5f) * sweep.value
+                    drawArc(style.second, start + gap / 2, s, false, tl, box, style = Stroke(w, cap = StrokeCap.Butt))
+                    start += full * sweep.value
+                }
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("${entries.size}", style = MaterialTheme.typography.headlineSmall)
+                Text("Titles", style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
+            }
+        }
+        Column(Modifier.weight(1f).padding(start = Dimens.gapL)) {
+            parts.forEach { (f, n, style) ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onStatus(f) }.padding(vertical = 6.dp, horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(if (n > 0) style.second else c.onSurface.copy(alpha = 0.15f)))
+                    Text(
+                        f.label(type), style = MaterialTheme.typography.bodyMedium, maxLines = 1,
+                        color = if (n > 0) c.onSurface else c.onSurfaceVariant,
+                        modifier = Modifier.weight(1f).padding(start = Dimens.gapS),
+                    )
+                    Text("$n", style = MaterialTheme.typography.labelLarge, color = if (n > 0) c.onSurface else c.onSurfaceVariant)
+                }
+            }
+        }
+    }
 }
 
 /** Label, count and a thin bar for each row; bars are relative to the biggest. */
@@ -485,31 +529,6 @@ private fun BarList(rows: List<Triple<String, Int, Color>>, onClick: ((Int) -> U
                         Box(Modifier.fillMaxHeight().fillMaxWidth(n.toFloat() / max).clip(RoundedCornerShape(50)).background(color.copy(alpha = 0.85f)))
                     }
                 }
-            }
-        }
-    }
-}
-
-/** How often you give each score, 1 to 10, as small columns. */
-@Composable
-private fun ScoreSpread(counts: Map<Int, Int>) {
-    val max = counts.values.maxOrNull()?.coerceAtLeast(1) ?: 1
-    val c = MaterialTheme.colorScheme
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = Dimens.screen, vertical = Dimens.gapS).height(132.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.Bottom,
-    ) {
-        (1..10).forEach { s ->
-            val n = counts[s] ?: 0
-            Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
-                if (n > 0) Text("$n", style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
-                Box(
-                    Modifier.padding(top = 4.dp).fillMaxWidth().fillMaxHeight((n.toFloat() / max * 0.72f).coerceAtLeast(0.02f))
-                        .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
-                        .background(c.onSurface.copy(alpha = if (n > 0) 0.55f else 0.08f)),
-                )
-                Text("$s", style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
             }
         }
     }

@@ -51,6 +51,15 @@ class MainActivity : ComponentActivity() {
     }
 
     // Full screen: hide the status bar again whenever the app comes back to the front.
+    // Remember where the finger last landed, so a title page can grow out of the card that was tapped.
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+            val d = resources.displayMetrics
+            com.anymex.app.ui.TapOrigin.set(ev.rawX / d.widthPixels, ev.rawY / d.heightPixels)
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) com.anymex.app.ui.StatusBar.hide()

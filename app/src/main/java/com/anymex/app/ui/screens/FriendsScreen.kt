@@ -150,7 +150,7 @@ fun FriendsScreen(app: AnymeXApp, onBack: () -> Unit, onOpen: (MediaType, Long) 
                 IconButton(onClick = {
                     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, INVITE_TEXT)
                     context.startActivity(Intent.createChooser(send, "Invite friends"))
-                }) { Icon(Icons.Rounded.PersonAdd, contentDescription = "Invite friends") }
+                }) { Icon(Icons.Rounded.PersonAdd, contentDescription = "Invite friends", modifier = Modifier.size(Dimens.glyph)) }
             },
         ) {
             SearchField(query, { query = it }, "Follow a MyAnimeList username")

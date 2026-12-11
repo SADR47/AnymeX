@@ -169,8 +169,6 @@ import com.anymex.app.ui.SectionHeader
 import com.anymex.app.ui.card
 import com.anymex.app.ui.pill
 import com.anymex.app.ui.pillTrack
-import com.anymex.app.ui.holdAndSlide
-import com.anymex.app.ui.nearestIndex
 import androidx.compose.ui.geometry.Size
 
 private enum class SortBy(val label: String) { Updated("Last updated"), Title("Title"), Score("Your score"), Progress("Progress") }
@@ -293,14 +291,14 @@ fun LibraryScreen(
                             DropdownMenuItem(
                                 text = { Text(s.label) },
                                 onClick = { sort = s; sortMenu = false },
-                                trailingIcon = { if (s == sort) Icon(Icons.Rounded.Check, null) },
+                                trailingIcon = { if (s == sort) Icon(Icons.Rounded.Check, null, modifier = Modifier.size(Dimens.glyph)) },
                             )
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         DropdownMenuItem(
                             text = { Text(if (current == MediaType.Anime) "Airing only" else "Publishing only") },
                             onClick = { airingOnly = !airingOnly; sortMenu = false },
-                            trailingIcon = { if (airingOnly) Icon(Icons.Rounded.Check, null) },
+                            trailingIcon = { if (airingOnly) Icon(Icons.Rounded.Check, null, modifier = Modifier.size(Dimens.glyph)) },
                         )
                     }
                 }
@@ -444,7 +442,7 @@ private fun StatusStrip(options: List<String>, pager: PagerState, onSelect: (Int
 
     // A light tick each time the status changes (swipe, tap or slide).
     val haptics = rememberHaptics()
-    LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.drop(1).collect { haptics.tick() } }
+    LaunchedEffect(pager) { snapshotFlow { pager.targetPage }.drop(1).collect { haptics.tick() } }
 
     // Keep the highlighted status centred, so the end ones slide into view as you go.
     LaunchedEffect(viewport) {
@@ -488,19 +486,8 @@ private fun StatusStrip(options: List<String>, pager: PagerState, onSelect: (Int
                 )
             }
             // Short lists spread across the whole bar; long ones scroll.
-            // Hold and slide along the bar to move between statuses.
-            var slid by remember { mutableIntStateOf(-1) }
             Row(
-                Modifier.fillMaxHeight().widthIn(min = with(density) { viewport.toDp() } - 8.dp)
-                    .holdAndSlide(
-                        onSlide = { x ->
-                            val i = nearestIndex(bounds, x)
-                            if (i != slid) { slid = i; onSelect(i) }
-                        },
-                        onEnd = { slid = -1 },
-                        onCancel = { slid = -1 },
-                        onSwipe = { d -> onSelect((pager.currentPage + d).coerceIn(0, options.lastIndex)) },
-                    ),
+                Modifier.fillMaxHeight().widthIn(min = with(density) { viewport.toDp() } - 8.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
             ) {
                 options.forEachIndexed { i, label ->
@@ -620,7 +607,7 @@ private fun EntryRow(
                 if (unsynced) {
                     Icon(
                         Icons.Rounded.CloudOff, contentDescription = "Waiting to sync",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp).padding(end = 2.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(Dimens.glyph),
                     )
                     Spacer(Modifier.width(6.dp))
                 }
@@ -631,6 +618,8 @@ private fun EntryRow(
             }
             ProgressBar(if (e.total > 0) e.progress / e.total.toFloat() else 0f, Modifier.padding(top = 8.dp))
         }
+        // Finished titles need no button: the full bar and "Completed" already say it.
+        if (!done) {
         PlusButton(
             "Add one ${type.unit()}", onPlus,
             modifier = Modifier.padding(start = Dimens.gapM),
@@ -641,6 +630,7 @@ private fun EntryRow(
             // The bar under the title already shows how far along you are.
             liquid = false,
         )
+        }
     }
 }
 /** Long-press: change progress, status and score without opening the editor. */
@@ -685,7 +675,6 @@ private fun QuickSheet(
                     completes = e.total > 0 && progress + 1 >= e.total,
                     done = e.total > 0 && progress >= e.total,
                     fraction = if (e.total > 0) progress / e.total.toFloat() else 0f,
-                    size = 48.dp,
                 )
             }
 

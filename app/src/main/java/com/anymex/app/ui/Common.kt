@@ -333,8 +333,13 @@ fun Modifier.glass(shape: Shape, blur: Boolean = false, selected: Boolean = fals
 
 /** Squishes a little while pressed and springs back. */
 @Composable
-fun Modifier.squish(interaction: MutableInteractionSource, amount: Float = 0.94f): Modifier {
+fun Modifier.squish(interaction: MutableInteractionSource, amount: Float = 0.94f, haptic: Boolean = false): Modifier {
     val pressed by interaction.collectIsPressedAsState()
+    // Buttons buzz the moment the finger lands, not when it lifts, so the feel matches the squish.
+    if (haptic) {
+        val haptics = rememberHaptics()
+        LaunchedEffect(pressed) { if (pressed) haptics.tap() }
+    }
     val s by animateFloatAsState(if (pressed) amount else 1f, Motion.bouncy(), label = "squish")
     return graphicsLayer { scaleX = s; scaleY = s }
 }
@@ -370,10 +375,9 @@ fun RoundIconButton(
     Box(
         modifier
             .size(Dimens.icon)
-            .squish(interaction, 0.86f)
+            .squish(interaction, 0.86f, haptic = true)
             .glass(CircleShape)
             .clickable(interaction, LocalIndication.current, enabled = enabled, role = Role.Button) {
-                haptics.tap()
                 onClick()
             },
         contentAlignment = Alignment.Center,
@@ -415,10 +419,9 @@ fun GlyphButton(glyph: Glyph, description: String, onClick: () -> Unit, modifier
     val interaction = remember { MutableInteractionSource() }
     val haptics = rememberHaptics()
     Box(
-        modifier.size(Dimens.icon).squish(interaction, 0.86f).glass(CircleShape)
+        modifier.size(Dimens.icon).squish(interaction, 0.86f, haptic = true).glass(CircleShape)
             .semantics { contentDescription = description }
             .clickable(interaction, LocalIndication.current, enabled = enabled, role = Role.Button) {
-                haptics.tick()
                 onClick()
             },
         contentAlignment = Alignment.Center,
@@ -500,7 +503,7 @@ fun PlusButton(
                     }
                 }
             }
-            .squish(interaction, 0.84f)
+            .squish(interaction, 0.84f, haptic = true)
             .glass(CircleShape, selected = done)
             .drawBehind {
                 if (liquid && level > 0.001f) {
@@ -527,7 +530,7 @@ fun PlusButton(
                 val now = SystemClock.uptimeMillis()
                 if (now - lastTap < 350) return@clickable
                 lastTap = now
-                if (completes) haptics.heavy() else haptics.confirm()
+                if (completes) haptics.heavy()
                 onClick()
                 scope.launch {
                     wave.snapTo(1f)
@@ -565,9 +568,8 @@ fun BookmarkButton(added: Boolean, description: String, onAdd: () -> Unit, modif
     val haptics = rememberHaptics()
     val c = MaterialTheme.colorScheme
     Box(
-        modifier.size(36.dp).squish(interaction, 0.84f).glass(CircleShape, selected = added, floating = true)
+        modifier.size(36.dp).squish(interaction, 0.84f, haptic = true).glass(CircleShape, selected = added, floating = true)
             .clickable(interaction, LocalIndication.current, enabled = !added, role = Role.Button) {
-                haptics.confirm()
                 onAdd()
             },
         contentAlignment = Alignment.Center,
@@ -621,12 +623,14 @@ fun RollingNumber(value: Int, style: TextStyle, modifier: Modifier = Modifier, c
 }
 
 /** Rows fade and slide up one after another the first time a list shows. */
-class Stagger internal constructor() {
-    internal val start = SystemClock.uptimeMillis()
-}
+class Stagger internal constructor(internal val start: Long)
 
 @Composable
-fun rememberStagger(vararg keys: Any?): Stagger = remember(*keys) { Stagger() }
+fun rememberStagger(vararg keys: Any?): Stagger {
+    // Saved with the page, so coming back to it (e.g. from a title) shows the list as it was instead of fading it in again.
+    val start = androidx.compose.runtime.saveable.rememberSaveable(*keys) { SystemClock.uptimeMillis() }
+    return remember(start) { Stagger(start) }
+}
 
 @Composable
 fun Modifier.stagger(s: Stagger, index: Int): Modifier {
@@ -722,10 +726,7 @@ fun LiquidPillRow(
             )
         }
         Row(
-            (if (fill) Modifier.fillMaxWidth() else Modifier).holdAndSlide(
-                onSlide = { x -> val i = nearestIndex(bounds, x); if (i != selected) { haptics.tick(); onSelect(i) } },
-                onSwipe = if (scrollable) null else { d -> val i = (selected + d).coerceIn(0, options.lastIndex); if (i != selected) { haptics.tick(); onSelect(i) } },
-            ),
+            if (fill) Modifier.fillMaxWidth() else Modifier,
             horizontalArrangement = if (fill) Arrangement.SpaceEvenly else Arrangement.spacedBy(if (framed) 0.dp else Dimens.gapS),
         ) {
             options.forEachIndexed { i, label ->
@@ -1099,10 +1100,9 @@ fun PillButton(
         else -> c.onSurface
     }
     Row(
-        modifier.heightIn(min = Dimens.button).squish(interaction, 0.95f)
+        modifier.heightIn(min = Dimens.button).squish(interaction, 0.95f, haptic = true)
             .pill(selected = accent && enabled)
             .clickable(interaction, LocalIndication.current, enabled = enabled, role = Role.Button) {
-                haptics.tap()
                 onClick()
             }
             .padding(horizontal = 20.dp),
@@ -1158,42 +1158,6 @@ fun Modifier.pillTrack(shape: Shape = RoundedCornerShape(50)): Modifier {
 fun nearestIndex(bounds: List<Pair<Float, Float>>, x: Float): Int =
     bounds.indices.minByOrNull { kotlin.math.abs(x - (bounds[it].first + bounds[it].second / 2f)) } ?: 0
 
-/**
- * Press, hold for a moment, then slide along a group of pills: [onSlide] gets the finger's x as it moves,
- * [onEnd] where it was let go. A quick swipe (no hold) is left alone, or goes to [onSwipe] (-1 = previous,
- * 1 = next) when given, so swiping still swipes.
- */
-@Composable
-fun Modifier.holdAndSlide(
-    onSlide: (Float) -> Unit,
-    onEnd: (Float) -> Unit = {},
-    onCancel: () -> Unit = {},
-    onSwipe: ((Int) -> Unit)? = null,
-): Modifier {
-    val slide by rememberUpdatedState(onSlide)
-    val end by rememberUpdatedState(onEnd)
-    val cancel by rememberUpdatedState(onCancel)
-    val swipe by rememberUpdatedState(onSwipe)
-    val swipeable = onSwipe != null
-    return this
-        .then(
-            if (swipeable) Modifier.pointerInput(Unit) {
-                var travel = 0f
-                detectHorizontalDragGestures(
-                    onDragStart = { travel = 0f },
-                    onDragEnd = { if (kotlin.math.abs(travel) > 40.dp.toPx()) swipe?.invoke(if (travel < 0) 1 else -1) },
-                ) { _, amount -> travel += amount }
-            } else Modifier,
-        )
-        .pointerInput(Unit) {
-            var last = 0f
-            detectDragGesturesAfterLongPress(
-                onDragStart = { last = it.x; slide(it.x) },
-                onDragEnd = { end(last) },
-                onDragCancel = { cancel() },
-            ) { change, _ -> last = change.position.x; slide(last) }
-        }
-}
 
 /**
  * A soft fade over the top edge (under the hidden status bar and camera), so content scrolling up melts away
@@ -1216,4 +1180,20 @@ fun TopFade(modifier: Modifier = Modifier) {
                 )
             },
     )
+}
+
+/** Where the last touch landed (0..1 of the screen); title pages grow out of it and shrink back into it. */
+object TapOrigin {
+    @Volatile private var x = 0.5f
+    @Volatile private var y = 0.5f
+    private val byEntry = HashMap<String, androidx.compose.ui.graphics.TransformOrigin>()
+
+    fun set(fx: Float, fy: Float) {
+        x = fx.coerceIn(0f, 1f); y = fy.coerceIn(0f, 1f)
+    }
+
+    /** Taken when a page opens, and kept for that page so it closes back into the same spot. */
+    fun open(entryId: String) = androidx.compose.ui.graphics.TransformOrigin(x, y).also { byEntry[entryId] = it }
+
+    fun close(entryId: String) = byEntry[entryId] ?: androidx.compose.ui.graphics.TransformOrigin.Center
 }

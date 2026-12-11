@@ -228,8 +228,10 @@ fun AnymeXNavHost(app: AnymeXApp, nav: NavHostController = rememberNavController
                 composable(
                     Routes.DETAILS,
                     arguments = typeArgs,
-                    // Like opening an app: grows in from the tapped card (or gently from the centre).
-                    enterTransition = { fadeIn(tween(220)) + scaleIn(tween(320, easing = Motion.easing), initialScale = 0.92f) },
+                    // Like opening an app: the page grows out of the card you tapped, and shrinks back into it.
+                    enterTransition = {
+                        fadeIn(tween(180)) + scaleIn(tween(380, easing = Motion.easing), initialScale = 0.35f, transformOrigin = TapOrigin.open(targetState.id))
+                    },
                     exitTransition = {
                         if (targetState.destination.route == Routes.EDIT) ExitTransition.KeepUntilTransitionsFinished
                         else slideOutHorizontally(slide) { -it / 4 }
@@ -238,7 +240,9 @@ fun AnymeXNavHost(app: AnymeXApp, nav: NavHostController = rememberNavController
                         if (initialState.destination.route == Routes.EDIT) EnterTransition.None
                         else slideInHorizontally(slide) { -it / 4 }
                     },
-                    popExitTransition = { fadeOut(tween(200)) + scaleOut(tween(300, easing = Motion.easing), targetScale = 0.92f) },
+                    popExitTransition = {
+                        fadeOut(tween(260, delayMillis = 60)) + scaleOut(tween(340, easing = Motion.easing), targetScale = 0.35f, transformOrigin = TapOrigin.close(initialState.id))
+                    },
                 ) { e ->
                     val type = MediaType.valueOf(e.arguments?.getString("type") ?: MediaType.Anime.name)
                     val id = e.arguments?.getLong("id") ?: 0L
@@ -324,7 +328,7 @@ private fun Home(
     val haptics = rememberHaptics()
     // Changing tab: a light tick, and the status bar comes back.
     LaunchedEffect(pager) {
-        snapshotFlow { pager.settledPage }.drop(1).collect {
+        snapshotFlow { pager.targetPage }.drop(1).collect {
             haptics.tick()
             StatusBar.show()
         }
@@ -340,14 +344,14 @@ private fun Home(
     BackHandler(enabled = pager.currentPage != 0) { go(0) }
 
     Box(Modifier.fillMaxSize()) {
-        CompositionLocalProvider(LocalBarPadding provides navInset + 100.dp) {
+        CompositionLocalProvider(LocalBarPadding provides navInset + 92.dp) {
             HorizontalPager(
                 pager,
                 beyondViewportPageCount = 1,
                 // A tab change needs a deliberate swipe: past 40% of the screen or a real flick.
                 flingBehavior = PagerDefaults.flingBehavior(pager, snapPositionalThreshold = 0.4f),
-                // On Library, sideways swipes belong to its status pages; use the tab bar to leave.
-                userScrollEnabled = pager.settledPage != 0,
+                // Tabs change only from the tab bar; sideways swipes belong to My list's status pages.
+                userScrollEnabled = false,
                 modifier = Modifier.fillMaxSize().hazeSource(haze).nestedScroll(autoHide),
             ) { page ->
                 Box(Modifier.fillMaxSize().appBackground()) {
@@ -387,19 +391,11 @@ private fun GlassTabBar(
     // Hold and slide: while a finger drags along the bar, the pill follows it (in tab units); letting go opens that tab.
     var dragPos by remember { mutableStateOf<Float?>(null) }
     val open by androidx.compose.runtime.rememberUpdatedState(onOpen)
-    val swipe by androidx.compose.runtime.rememberUpdatedState(onSwipe)
     val haptics = rememberHaptics()
     BoxWithConstraints(
         modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp).contentWidth(440.dp)
-            .height(68.dp).glass(RoundedCornerShape(34.dp), blur = true)
-            // A quick swipe along the bar moves one tab; press and hold, then slide, to pick any tab.
-            .pointerInput(Unit) {
-                var travel = 0f
-                detectHorizontalDragGestures(
-                    onDragStart = { travel = 0f },
-                    onDragEnd = { if (abs(travel) > 40.dp.toPx()) swipe(if (travel < 0) 1 else -1) },
-                ) { _, amount -> travel += amount }
-            }
+            .height(60.dp).glass(RoundedCornerShape(30.dp), blur = true)
+            // Press and hold, then slide along the bar, to pick a tab.
             .pointerInput(Unit) {
                 val inset = 6.dp.toPx()
                 fun at(x: Float): Float {
@@ -427,7 +423,7 @@ private fun GlassTabBar(
         Box(
             Modifier.offset(x = w * shown).width(w).fillMaxHeight()
                 .graphicsLayer { scaleX = stretch; scaleY = 1f / (1f + (stretch - 1f) * 0.6f) }
-                .pill(selected = true, shape = RoundedCornerShape(28.dp)),
+                .pill(selected = true, shape = RoundedCornerShape(24.dp)),
         )
         Row(Modifier.fillMaxSize()) {
             tabs.forEachIndexed { i, item ->
@@ -442,7 +438,7 @@ private fun GlassTabBar(
                 val near = 1f - abs(shown - i).coerceAtMost(1f)
                 val tint by animateColorAsState(if (on) c.onPrimaryContainer else c.onSurfaceVariant, Motion.spec(), label = "tint")
                 Column(
-                    Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(28.dp))
+                    Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(24.dp))
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onOpen(i) },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
