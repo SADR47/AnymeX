@@ -37,7 +37,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.*
 import androidx.compose.material.icons.rounded.*
-import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -243,16 +242,21 @@ fun Modifier.sharedCover(@Suppress("UNUSED_PARAMETER") type: MediaType, @Suppres
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-fun Modifier.sharedCard(type: MediaType, id: Long, corner: Dp = Dimens.cardRadius): Modifier =
-    sharedContainer("card-${type.name}-$id", corner)
+fun Modifier.sharedCard(type: MediaType, id: Long, corner: Dp = Dimens.cardRadius): Modifier {
+    val key = "card-${type.name}-$id"
+    // Let the page know a card for this title is on screen, so it grows out of the card (else out of the tap).
+    DisposableEffect(key) {
+        TapOrigin.cards[key] = (TapOrigin.cards[key] ?: 0) + 1
+        onDispose { TapOrigin.cards[key] = (TapOrigin.cards[key] ?: 1) - 1 }
+    }
+    return sharedContainer(key, corner)
+}
 
 /** Container transform between any two things that share [key] (e.g. the You card and the Profile page). */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun Modifier.sharedContainer(key: String, corner: Dp = Dimens.cardRadius): Modifier {
-    // Off: re-laying out the whole page every frame made opening a title lag, and the back-swipe shrink only
-    // worked on some phones. Pages now open with a light fade and zoom everywhere.
-    if (!ContainerTransform) return this
+    // Scaled (not re-laid out) while it moves, so the page is cheap to animate: it opens without lag.
     val shared = LocalSharedScope.current ?: return this
     val anim = LocalNavScope.current ?: return this
     return with(shared) {
@@ -262,7 +266,7 @@ fun Modifier.sharedContainer(key: String, corner: Dp = Dimens.cardRadius): Modif
             enter = fadeIn(tween(Motion.MS)),
             exit = fadeOut(tween(Motion.EXIT)),
             boundsTransform = BoundsTransform { _: Rect, _: Rect -> spring(dampingRatio = 0.86f, stiffness = 380f) },
-            resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
+            resizeMode = SharedTransitionScope.ResizeMode.ScaleToBounds(ContentScale.FillWidth, Alignment.TopCenter),
             clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(corner)),
         )
     }
@@ -386,31 +390,17 @@ fun RoundIconButton(
     }
 }
 
-/** Hand-drawn thin glyphs, so plus, minus and check match the app's light line weight. */
+/** Plus, minus and check: the same rounded Material icons as everywhere else, so every button matches. */
 enum class Glyph { Plus, Minus, Check }
 
 @Composable
 fun GlyphIcon(glyph: Glyph, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurface) {
-    Canvas(modifier.size(Dimens.glyph)) {
-        val s = size.minDimension
-        val w = 1.75.dp.toPx()
-        val r = s * 0.34f
-        when (glyph) {
-            Glyph.Plus -> {
-                drawLine(color, Offset(center.x - r, center.y), Offset(center.x + r, center.y), w, StrokeCap.Round)
-                drawLine(color, Offset(center.x, center.y - r), Offset(center.x, center.y + r), w, StrokeCap.Round)
-            }
-            Glyph.Minus -> drawLine(color, Offset(center.x - r, center.y), Offset(center.x + r, center.y), w, StrokeCap.Round)
-            Glyph.Check -> drawPath(
-                Path().apply {
-                    moveTo(center.x - s * 0.30f, center.y + s * 0.02f)
-                    lineTo(center.x - s * 0.08f, center.y + s * 0.24f)
-                    lineTo(center.x + s * 0.32f, center.y - s * 0.20f)
-                },
-                color, style = Stroke(w * 1.1f, cap = StrokeCap.Round, join = StrokeJoin.Round),
-            )
-        }
+    val icon = when (glyph) {
+        Glyph.Plus -> Icons.Rounded.Add
+        Glyph.Minus -> Icons.Rounded.Remove
+        Glyph.Check -> Icons.Rounded.Check
     }
+    Icon(icon, contentDescription = null, tint = color, modifier = modifier.size(Dimens.glyph))
 }
 
 /** Round glass button with a thin hand-drawn glyph (− in steppers, etc.). */
@@ -543,24 +533,10 @@ fun PlusButton(
             },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(size * 0.46f)) {
-            val s = this.size.minDimension
-            val w = 1.75.dp.toPx()
-            if (done) {
-                val path = Path().apply {
-                    moveTo(center.x - s * 0.30f, center.y + s * 0.02f)
-                    lineTo(center.x - s * 0.08f, center.y + s * 0.24f)
-                    lineTo(center.x + s * 0.32f, center.y - s * 0.20f)
-                }
-                drawPath(path, ink, style = Stroke(w * 1.15f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-            } else {
-                val r = s * 0.36f
-                drawLine(ink, Offset(center.x - r, center.y), Offset(center.x + r, center.y), w, StrokeCap.Round)
-                drawLine(ink, Offset(center.x, center.y - r), Offset(center.x, center.y + r), w, StrokeCap.Round)
-            }
-        }
+        GlyphIcon(if (done) Glyph.Check else Glyph.Plus, color = ink)
     }
 }
+
 /** Bookmark that morphs into a check with a bounce once added. */
 @Composable
 fun BookmarkButton(added: Boolean, description: String, onAdd: () -> Unit, modifier: Modifier = Modifier) {
@@ -583,7 +559,7 @@ fun BookmarkButton(added: Boolean, description: String, onAdd: () -> Unit, modif
             label = "bookmark",
         ) { a ->
             Icon(
-                if (a) Icons.Rounded.Check else Icons.Outlined.BookmarkAdd,
+                if (a) Icons.Rounded.Check else Icons.Rounded.BookmarkAdd,
                 contentDescription = if (a) "In your list" else description,
                 tint = if (a) c.onPrimaryContainer else c.onSurface,
                 modifier = Modifier.size(Dimens.glyph),
@@ -670,9 +646,9 @@ fun Chip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifie
     val c = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
     val haptics = rememberHaptics()
-    val fg by animateColorAsState(if (selected) c.onPrimaryContainer else c.onSurfaceVariant, Motion.spec(), label = "fg")
+    val fg by animateColorAsState(if (selected) c.onPrimary else c.onSurfaceVariant, Motion.spec(), label = "fg")
     Box(
-        modifier.height(Dimens.control).squish(interaction).pill(selected)
+        modifier.height(Dimens.control).squish(interaction).pill(selected, plain = true)
             .clickable(interaction, LocalIndication.current, role = Role.Tab) {
                 if (!selected) haptics.tick()
                 onClick()
@@ -731,7 +707,7 @@ fun LiquidPillRow(
         ) {
             options.forEachIndexed { i, label ->
                 val on = i == selected
-                val fg by animateColorAsState(if (on) c.onPrimaryContainer else c.onSurfaceVariant, Motion.spec(), label = "fg")
+                val fg by animateColorAsState(if (on) c.onPrimary else c.onSurfaceVariant, Motion.spec(), label = "fg")
                 val interaction = remember { MutableInteractionSource() }
                 Box(
                     Modifier
@@ -739,7 +715,7 @@ fun LiquidPillRow(
                         .height(height)
                         .onPlaced { bounds[i] = it.positionInParent().x to it.size.width.toFloat() }
                         .squish(interaction)
-                        .then(if (framed) Modifier.clip(RoundedCornerShape(50)) else Modifier.pill())
+                        .clip(RoundedCornerShape(50))
                         .clickable(interaction, indication = null, role = Role.Tab) {
                             if (i != selected) haptics.tick()
                             onSelect(i)
@@ -850,7 +826,7 @@ fun <T> HorizontalPicker(
     val itemWidth = 64.dp
     val itemPx = with(LocalDensity.current) { itemWidth.toPx() }
     val state = rememberLazyListState(initialFirstVisibleItemIndex = selectedIndex.coerceIn(0, values.lastIndex))
-    val haptics = LocalHapticFeedback.current
+    val haptics = rememberHaptics()
     val centered by remember {
         derivedStateOf {
             (state.firstVisibleItemIndex + if (state.firstVisibleItemScrollOffset > itemPx / 2) 1 else 0)
@@ -860,6 +836,8 @@ fun <T> HorizontalPicker(
     var auto by remember { mutableStateOf(false) }
 
     LaunchedEffect(centered) {
+        // A tick for every number that passes the centre while scrolling.
+        if (state.isScrollInProgress) haptics.tick()
         if (!auto && centered != selectedIndex) {
             onSelected(centered)
         }
@@ -893,7 +871,7 @@ fun <T> HorizontalPicker(
                     Text(
                         label(values[i]),
                         style = MaterialTheme.typography.titleLarge,
-                        color = if (on) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.graphicsLayer { scaleX = scale; scaleY = scale },
                     )
                 }
@@ -995,8 +973,9 @@ fun Poster(
 
 /** Horizontal shelf of posters with the screen side padding. */
 @Composable
-fun PosterRow(content: LazyListScope.() -> Unit) {
+fun PosterRow(userScrollEnabled: Boolean = true, content: LazyListScope.() -> Unit) {
     LazyRow(
+        userScrollEnabled = userScrollEnabled,
         contentPadding = PaddingValues(horizontal = Dimens.screen),
         horizontalArrangement = Arrangement.spacedBy(Dimens.gapM),
         content = content,
@@ -1096,7 +1075,7 @@ fun PillButton(
     val haptics = rememberHaptics()
     val fg = when {
         !enabled -> c.outline
-        accent -> c.onPrimaryContainer
+        accent -> c.onPrimary
         else -> c.onSurface
     }
     Row(
@@ -1121,8 +1100,6 @@ fun PillButton(
 @Composable
 fun Modifier.card(): Modifier = glass(RoundedCornerShape(Dimens.cardRadius))
 
-/** Card-to-page container transform. Off for now (see [sharedContainer]). */
-private const val ContainerTransform = false
 
 /** The gap under the (hidden) status bar and camera cut-out; content never goes above it. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -1133,14 +1110,16 @@ fun TopInset() {
 
 /**
  * The one pill look, for every pill in the app: a faint fill with no edge, so it sits in the page instead of on
- * top of it. [selected] glows soft white (ink in light mode).
+ * top of it. [selected] is solid white (ink in light mode) with dark text ([MaterialTheme] onPrimary) on it.
+ * [plain]: an unselected option in a group is just text, no fill.
  */
 @Composable
-fun Modifier.pill(selected: Boolean = false, shape: Shape = RoundedCornerShape(50)): Modifier {
+fun Modifier.pill(selected: Boolean = false, shape: Shape = RoundedCornerShape(50), plain: Boolean = false): Modifier {
     val dark = isDarkTheme()
     val c = MaterialTheme.colorScheme
     val fill = when {
-        selected -> c.primary.copy(alpha = if (dark) 0.16f else 0.10f)
+        selected -> c.primary
+        plain -> Color.Transparent
         dark -> Color.White.copy(alpha = 0.06f)
         else -> Color.Black.copy(alpha = 0.045f)
     }
@@ -1150,8 +1129,8 @@ fun Modifier.pill(selected: Boolean = false, shape: Shape = RoundedCornerShape(5
 /** The groove a group of pills sits in (status bar, Anime | Manga): slightly darker than the page, no edge. */
 @Composable
 fun Modifier.pillTrack(shape: Shape = RoundedCornerShape(50)): Modifier {
-    val dark = isDarkTheme()
-    return clip(shape).background(if (dark) Color.White.copy(alpha = 0.045f) else Color.Black.copy(alpha = 0.04f))
+    // No fill: the options sit straight on the page; only the selected one is solid.
+    return clip(shape)
 }
 
 /** Index of the item whose centre is closest to [x]; items are (left, width) pairs. */
@@ -1188,12 +1167,41 @@ object TapOrigin {
     @Volatile private var y = 0.5f
     private val byEntry = HashMap<String, androidx.compose.ui.graphics.TransformOrigin>()
 
+    /** Title cards on screen right now (key -> count), so a title page knows whether it can grow out of one. */
+    val cards = HashMap<String, Int>()
+
+    fun hasCard(type: String?, id: Long?) = (cards["card-$type-$id"] ?: 0) > 0
+
     fun set(fx: Float, fy: Float) {
         x = fx.coerceIn(0f, 1f); y = fy.coerceIn(0f, 1f)
     }
 
     /** Taken when a page opens, and kept for that page so it closes back into the same spot. */
-    fun open(entryId: String) = androidx.compose.ui.graphics.TransformOrigin(x, y).also { byEntry[entryId] = it }
+    fun open(entryId: String) = byEntry.getOrPut(entryId) { androidx.compose.ui.graphics.TransformOrigin(x, y) }
+
+    /** Whether this page grew out of a card (decided once, when it opened). */
+    private val grew = HashMap<String, Boolean>()
+    fun grewFromCard(entryId: String, type: String?, id: Long?) = grew.getOrPut(entryId) { hasCard(type, id) }
 
     fun close(entryId: String) = byEntry[entryId] ?: androidx.compose.ui.graphics.TransformOrigin.Center
+}
+
+/** Loading placeholder: a soft light band sweeps across, so waiting looks alive instead of frozen. */
+@Composable
+fun Modifier.shimmer(shape: Shape = RoundedCornerShape(Dimens.coverRadius)): Modifier {
+    val dark = isDarkTheme()
+    val base = if (dark) Color.White.copy(alpha = 0.05f) else Color.Black.copy(alpha = 0.05f)
+    val shine = if (dark) Color.White.copy(alpha = 0.11f) else Color.Black.copy(alpha = 0.09f)
+    val t = rememberInfiniteTransition(label = "shimmer")
+    val x by t.animateFloat(-1f, 2f, infiniteRepeatable(tween(1300, easing = LinearEasing)), label = "x")
+    return clip(shape).background(base).drawBehind {
+        val w = size.width
+        drawRect(
+            Brush.linearGradient(
+                listOf(Color.Transparent, shine, Color.Transparent),
+                start = Offset(w * x - w * 0.6f, 0f),
+                end = Offset(w * x, size.height),
+            ),
+        )
+    }
 }

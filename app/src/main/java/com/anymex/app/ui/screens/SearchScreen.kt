@@ -122,6 +122,7 @@ import com.anymex.app.ui.Avatar
 import com.anymex.app.ui.PillButton
 import com.anymex.app.ui.Poster
 import com.anymex.app.ui.PosterRow
+import com.anymex.app.ui.shimmer
 import com.anymex.app.ui.ProfileBlock
 import com.anymex.app.ui.ScreenHeader
 import com.anymex.app.ui.SearchField
@@ -152,8 +153,13 @@ fun SearchScreen(app: AnymeXApp, onOpen: (MediaType, Long) -> Unit) {
     var focused by remember { mutableStateOf(false) }
 
     LaunchedEffect(type) {
+        // Show the saved shelves at once, then refresh quietly if they're old (less often on mobile data).
         shelves = library.cachedShelves(type)
-        if (shelves == null) shelves = runCatching { library.shelves(type) }.getOrDefault(emptyList())
+        if (shelves == null || library.shelvesStale(type)) {
+            runCatching { library.shelves(type) }
+                .onSuccess { shelves = it }
+                .onFailure { if (shelves == null) shelves = emptyList() }
+        }
     }
 
     LaunchedEffect(query, type) {
@@ -280,12 +286,17 @@ private fun Discover(
     if (hiddenIds == null && inList.isNotEmpty()) hiddenIds = inList
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBarPadding.current + Dimens.section)) {
         if (shelves == null) {
+            // Placeholders shaped like the real shelves (heading, covers, titles) while they load.
             items(4) {
-                Column {
-                    SectionHeader(" ")
-                    PosterRow {
+                Column(Modifier.padding(top = Dimens.section)) {
+                    Box(Modifier.padding(horizontal = Dimens.screen).padding(bottom = Dimens.gapM).width(140.dp).height(18.dp).shimmer(RoundedCornerShape(6.dp)))
+                    PosterRow(userScrollEnabled = false) {
                         items(5) {
-                            Box(Modifier.width(Dimens.poster).aspectRatio(0.7f).glass(RoundedCornerShape(Dimens.coverRadius)))
+                            Column(Modifier.width(Dimens.poster)) {
+                                Box(Modifier.fillMaxWidth().aspectRatio(0.7f).shimmer())
+                                Box(Modifier.padding(top = 8.dp).fillMaxWidth(0.85f).height(12.dp).shimmer(RoundedCornerShape(4.dp)))
+                                Box(Modifier.padding(top = 6.dp).fillMaxWidth(0.5f).height(10.dp).shimmer(RoundedCornerShape(4.dp)))
+                            }
                         }
                     }
                 }

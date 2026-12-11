@@ -208,14 +208,11 @@ fun EditorScreen(app: AnymeXApp, type: MediaType, id: Long, onClose: () -> Unit)
 
 @Composable
 private fun StatusButton(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val haptic = LocalHapticFeedback.current
-    val bg by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f),
-        Motion.spec(200), label = "bg",
-    )
+    val haptics = com.anymex.app.ui.rememberHaptics()
     Box(
-        modifier.height(Dimens.button).pill(selected)
+        modifier.height(Dimens.button).pill(selected, plain = true)
             .clickable(role = Role.RadioButton) {
+                if (!selected) haptics.tick()
                 onClick()
             },
         contentAlignment = Alignment.Center,
@@ -223,7 +220,7 @@ private fun StatusButton(label: String, selected: Boolean, onClick: () -> Unit, 
         Text(
             label,
             style = MaterialTheme.typography.labelLarge,
-            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
         )
     }

@@ -12,6 +12,12 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 class NetworkMonitor(context: Context) {
     private val cm = context.getSystemService(ConnectivityManager::class.java)
 
+    /** On mobile data (or any network the phone treats as paid per MB). */
+    fun metered(): Boolean = cm.isActiveNetworkMetered
+
+    /** Android's Data Saver is on for this app: no background downloads. */
+    fun dataSaver(): Boolean = cm.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
+
     val online: Flow<Boolean> = callbackFlow {
         fun current(): Boolean = cm.activeNetwork?.let {
             cm.getNetworkCapabilities(it)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)

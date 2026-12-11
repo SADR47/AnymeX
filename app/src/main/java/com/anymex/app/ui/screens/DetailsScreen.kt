@@ -16,7 +16,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.core.tween
 import kotlinx.coroutines.delay
 
-import com.anymex.app.ui.sharedCard
+import com.anymex.app.ui.sharedContainer
 import com.anymex.app.ui.appBackground
 import com.anymex.app.ui.RoundIconButton
 import com.anymex.app.ui.Motion
@@ -136,7 +136,10 @@ fun DetailsScreen(
 ) {
     val library = app.library
     val scope = rememberCoroutineScope()
-    val entry by remember(type, id) { library.entry(type, id) }.collectAsStateWithLifecycle(null)
+    val entryRaw by remember(type, id) { library.entry(type, id) }.collectAsStateWithLifecycle(null)
+    // A removed title counts as not in the list (shows "Add to list" again).
+    val entry = entryRaw?.takeIf { it.status != com.anymex.app.data.local.STATUS_REMOVED }
+    val haptics = rememberHaptics()
     // Shows what we have at once (memory, then the copy on the phone), then refreshes quietly.
     var node by remember { mutableStateOf(library.cachedDetails(type, id)) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -295,15 +298,12 @@ fun DetailsScreen(
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
 
-    Box(Modifier.fillMaxSize().sharedCard(type, id).appBackground()) {
+    Box(Modifier.fillMaxSize().sharedContainer("card-${type.name}-$id").appBackground()) {
         CoverGlow(cover)
         Column(Modifier.fillMaxSize()) {
             ScreenHeader(
                 "",
                 onBack = onBack,
-                actions = {
-                    if (e != null) RoundIconButton(Icons.Rounded.Edit, "Edit entry", onEdit)
-                },
             )
             val pane = Modifier.padding(start = Dimens.screen, end = Dimens.screen, top = Dimens.gapS, bottom = Dimens.section)
             val gap = Arrangement.spacedBy(Dimens.gapM)
@@ -320,7 +320,36 @@ fun DetailsScreen(
                 ) {
                     info()
                     more()
+                    if (e != null) Spacer(Modifier.height(72.dp))
                 }
+            }
+        }
+        // Edit and Remove sit at the bottom, in reach of the thumb.
+        if (e != null) {
+            var confirmRemove by remember { mutableStateOf(false) }
+            Row(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()
+                    .padding(horizontal = Dimens.screen, vertical = Dimens.gapM),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Dimens.gapM),
+            ) {
+                PillButton("Edit", onClick = onEdit, modifier = Modifier.weight(1f), icon = Icons.Rounded.Edit, accent = true)
+                RoundIconButton(Icons.Rounded.Delete, "Remove from list", { confirmRemove = true })
+            }
+            if (confirmRemove) {
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { confirmRemove = false },
+                    title = { Text("Remove ${e.title}?") },
+                    text = { Text("It comes off your list, along with your progress and score.") },
+                    confirmButton = {
+                        androidx.compose.material3.TextButton(onClick = {
+                            confirmRemove = false
+                            haptics.heavy()
+                            library.remove(type, id)
+                        }) { Text("Remove") }
+                    },
+                    dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmRemove = false }) { Text("Cancel") } },
+                )
             }
         }
     }

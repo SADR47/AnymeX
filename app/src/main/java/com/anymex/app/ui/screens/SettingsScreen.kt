@@ -55,6 +55,12 @@ fun SettingsScreen(app: AnymeXApp, onBack: () -> Unit) {
     val theme by settings.theme.collectAsStateWithLifecycle(ThemeMode.Dark)
     val tab by settings.defaultTab.collectAsStateWithLifecycle(MediaType.Anime)
     val hapticsOn by settings.haptics.collectAsStateWithLifecycle(true)
+    val ahead by settings.downloadAhead.collectAsStateWithLifecycle(com.anymex.app.data.DownloadAhead.WifiOnly)
+    // Space used by saved covers and title info, refreshed after clearing.
+    var cacheTick by remember { mutableStateOf(0) }
+    val cacheSize by produceState<Long?>(null, cacheTick) {
+        value = withContext(Dispatchers.IO) { (context.imageLoader.diskCache?.size ?: 0L) + app.library.cacheBytes() }
+    }
     val guest by app.authStore.isGuest.collectAsStateWithLifecycle(false)
     val guestName by app.authStore.guestName.collectAsStateWithLifecycle("You")
     val username by app.authStore.username.collectAsStateWithLifecycle(null)
@@ -149,13 +155,28 @@ fun SettingsScreen(app: AnymeXApp, onBack: () -> Unit) {
             }
 
             Group("Data") {
+                ChoiceRow(Icons.Rounded.CloudDownload, "Download ahead") {
+                    LiquidPillRow(
+                        com.anymex.app.data.DownloadAhead.entries.map { it.label }, ahead.ordinal,
+                        onSelect = { scope.launch { settings.setDownloadAhead(com.anymex.app.data.DownloadAhead.entries[it]) } },
+                        scrollable = false, framed = true, height = 30.dp,
+                    )
+                }
+                Text(
+                    "Saves covers and title info for your whole list, so pages open instantly. Wi-Fi only keeps your mobile data for what you open.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = Dimens.gapL, vertical = 4.dp),
+                )
                 SettingRow(Icons.Rounded.Upload, "Back up", "Save your list to a file") {
                     backup.launch("anymex-backup-${LocalDate.now()}.json")
                 }
                 SettingRow(Icons.Rounded.Download, "Restore", "Bring a list back from a backup file") {
                     restore.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
                 }
-                SettingRow(Icons.Rounded.CleaningServices, "Clear cache", "Images and saved title info. Your list stays.") {
+                SettingRow(
+                    Icons.Rounded.CleaningServices, "Clear cache",
+                    (cacheSize?.let { "${android.text.format.Formatter.formatShortFileSize(context, it)} used · " } ?: "") + "Covers and saved title info. Your list stays.",
+                ) {
                     confirm = Confirm.ClearCache
                 }
             }
@@ -208,6 +229,7 @@ fun SettingsScreen(app: AnymeXApp, onBack: () -> Unit) {
                                 context.imageLoader.diskCache?.clear()
                                 app.library.clearCache()
                             }
+                            cacheTick++
                             toast("Cache cleared")
                         }
                         else -> app.scope.launch { app.logout() }

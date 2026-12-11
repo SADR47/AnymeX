@@ -20,6 +20,16 @@ class DiskCache(private val dir: File, private val json: Json) {
         if (System.currentTimeMillis() - s.at > maxAgeMs) null else json.decodeFromString(serializer, s.body)
     }.getOrNull()
 
+    /** How old a saved file is, or null if there isn't one. */
+    fun ageMs(name: String): Long? = runCatching {
+        val f = File(dir, name)
+        if (!f.exists()) return null
+        System.currentTimeMillis() - json.decodeFromString(Stamped.serializer(), f.readText()).at
+    }.getOrNull()
+
+    /** Space the saved files take, in bytes. */
+    fun sizeBytes(): Long = dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+
     fun <T> write(name: String, serializer: KSerializer<T>, value: T) {
         runCatching {
             dir.mkdirs()

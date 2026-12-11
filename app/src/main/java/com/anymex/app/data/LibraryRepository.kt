@@ -132,6 +132,12 @@ class LibraryRepository(
     /** Loads a picture into the image cache ahead of time (set by the app; no-op in tests). */
     var preloadImage: (String) -> Unit = {}
 
+    /** On mobile data right now (set by the app). */
+    var isMetered: () -> Boolean = { false }
+
+    /** Whether downloading the whole list ahead is allowed now: the Download ahead setting, Wi-Fi, Data Saver (set by the app). */
+    var mayDownloadAhead: suspend () -> Boolean = { true }
+
     private var warming: kotlinx.coroutines.Job? = null
 
     /**
@@ -142,6 +148,8 @@ class LibraryRepository(
     fun warmDetails() {
         if (warming?.isActive == true) return
         warming = scope.launch(Dispatchers.IO) {
+            // Careful with mobile data: by default this only runs on Wi-Fi.
+            if (!mayDownloadAhead()) return@launch
             val entries = dao.observeAll().first().filter { it.status != STATUS_REMOVED }
                 // What you're watching first: those are the pages you open most.
                 .sortedBy { if (it.status == "watching" || it.status == "reading") 0 else 1 }
@@ -152,6 +160,8 @@ class LibraryRepository(
                 e.cover?.let(preloadImage)
                 node?.picture?.large?.let(preloadImage)
                 if (saved == null) kotlinx.coroutines.delay(350) // gentle on MyAnimeList
+                // Stop if the phone moved off Wi-Fi (or the setting changed) part way through.
+                if (!mayDownloadAhead()) break
             }
         }
     }
@@ -173,10 +183,18 @@ class LibraryRepository(
 
     private val shelfMem = ConcurrentHashMap<MediaType, List<Shelf>>()
 
-    /** Discover shelves already loaded (memory or a recent copy on the phone), or null. */
+    /** Discover shelves already loaded (memory, or the last copy saved on the phone however old), or null. */
     suspend fun cachedShelves(type: MediaType): List<Shelf>? = shelfMem[type] ?: withContext(Dispatchers.IO) {
-        cache.read("shelves-${type.name}.json", ShelvesSerializer, SHELF_AGE_MS)?.also { shelfMem[type] = it }
+        cache.read("shelves-${type.name}.json", ShelvesSerializer)?.also { shelfMem[type] = it }
     }
+
+    /** Whether saved shelves should be refreshed: after an hour on Wi-Fi, after [SHELF_AGE_MS] on mobile data. */
+    suspend fun shelvesStale(type: MediaType): Boolean = withContext(Dispatchers.IO) {
+        val age = cache.ageMs("shelves-${type.name}.json") ?: return@withContext true
+        age > if (isMetered()) SHELF_AGE_MS else 60 * 60 * 1000L
+    }
+
+    fun cacheBytes(): Long = cache.sizeBytes()
 
     /** Discover shelves from MAL rankings; cached for a few hours. Shelves that fail are left out. */
     suspend fun shelves(type: MediaType): List<Shelf> = coroutineScope {

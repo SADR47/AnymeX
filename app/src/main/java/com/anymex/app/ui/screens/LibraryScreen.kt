@@ -171,9 +171,12 @@ import com.anymex.app.ui.pill
 import com.anymex.app.ui.pillTrack
 import androidx.compose.ui.geometry.Size
 
-private enum class SortBy(val label: String) { Updated("Last updated"), Title("Title"), Score("Your score"), Progress("Progress") }
+private enum class SortBy(val label: String) { Status("Status"), Title("Alphabetical"), Score("Score"), Progress("Progress"), Updated("Last updated") }
+
+private val statusOrder = listOf("watching", "reading", "completed", "on_hold", "dropped", "plan_to_watch", "plan_to_read")
 
 private fun List<EntryEntity>.sortedBy(sort: SortBy): List<EntryEntity> = when (sort) {
+    SortBy.Status -> sortedWith(compareBy<EntryEntity> { statusOrder.indexOf(it.status) }.thenByDescending { it.updatedAt.orEmpty() })
     SortBy.Updated -> sortedByDescending { it.updatedAt.orEmpty() }
     SortBy.Title -> sortedBy { it.title.lowercase() }
     SortBy.Score -> sortedWith(compareByDescending<EntryEntity> { it.score }.thenBy { it.title.lowercase() })
@@ -354,7 +357,7 @@ fun LibraryScreen(
                 }
                 when {
                     raw == null || list == null || (raw.isEmpty() && !hasSynced) -> LazyColumn(Modifier.fillMaxSize()) { item { SkeletonRows() } }
-                    raw.isEmpty() -> EmptyState(filter?.label(shownType) ?: "your list", shownType, onSearch)
+                    raw.isEmpty() -> EmptyState(filter, shownType, onSearch)
                     // One column on a phone; two side by side when there's room (landscape, tablets).
                     else -> LazyVerticalGrid(
                         GridCells.Adaptive(400.dp),
@@ -503,7 +506,7 @@ private fun StatusStrip(options: List<String>, pager: PagerState, onSelect: (Int
                         Text(
                             label,
                             style = MaterialTheme.typography.labelLarge,
-                            color = androidx.compose.ui.graphics.lerp(c.onSurfaceVariant, c.onPrimaryContainer, near),
+                            color = androidx.compose.ui.graphics.lerp(c.onSurfaceVariant, c.onPrimary, near),
                             maxLines = 1,
                         )
                     }
@@ -526,7 +529,17 @@ private fun Notice(text: String) {
 }
 
 @Composable
-private fun EmptyState(tab: String, type: MediaType, onSearch: () -> Unit) {
+private fun EmptyState(filter: ListFilter?, type: MediaType, onSearch: () -> Unit) {
+    val tab = filter?.label(type) ?: "your list"
+    // Each status has its own icon, from the same rounded set as the rest of the app.
+    val icon = when (filter) {
+        null -> Icons.Rounded.CollectionsBookmark
+        ListFilter.Watching -> if (type == MediaType.Anime) Icons.Rounded.PlayCircle else Icons.AutoMirrored.Rounded.MenuBook
+        ListFilter.Completed -> Icons.Rounded.TaskAlt
+        ListFilter.OnHold -> Icons.Rounded.PauseCircle
+        ListFilter.Dropped -> Icons.Rounded.DoNotDisturbOn
+        ListFilter.Planned -> Icons.Rounded.Schedule
+    }
     // Scrollable so pull-to-refresh still works.
     LazyColumn(Modifier.fillMaxSize()) {
         item {
@@ -536,8 +549,8 @@ private fun EmptyState(tab: String, type: MediaType, onSearch: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Icon(
-                    if (type == MediaType.Anime) Icons.Rounded.VideoLibrary else Icons.AutoMirrored.Rounded.MenuBook, null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(48.dp),
+                    icon, null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(44.dp),
                 )
                 Text("Nothing in $tab yet", style = MaterialTheme.typography.titleLarge)
                 Text(

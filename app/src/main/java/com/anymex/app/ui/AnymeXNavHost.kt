@@ -27,6 +27,9 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.runtime.key
+import dev.chrisbanes.haze.hazeEffect
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -230,7 +233,9 @@ fun AnymeXNavHost(app: AnymeXApp, nav: NavHostController = rememberNavController
                     arguments = typeArgs,
                     // Like opening an app: the page grows out of the card you tapped, and shrinks back into it.
                     enterTransition = {
-                        fadeIn(tween(180)) + scaleIn(tween(380, easing = Motion.easing), initialScale = 0.35f, transformOrigin = TapOrigin.open(targetState.id))
+                        val a = targetState.arguments
+                        if (TapOrigin.grewFromCard(targetState.id, a?.getString("type"), a?.getLong("id"))) fadeIn(tween(240))
+                        else fadeIn(tween(180)) + scaleIn(tween(380, easing = Motion.easing), initialScale = 0.35f, transformOrigin = TapOrigin.open(targetState.id))
                     },
                     exitTransition = {
                         if (targetState.destination.route == Routes.EDIT) ExitTransition.KeepUntilTransitionsFinished
@@ -241,7 +246,9 @@ fun AnymeXNavHost(app: AnymeXApp, nav: NavHostController = rememberNavController
                         else slideInHorizontally(slide) { -it / 4 }
                     },
                     popExitTransition = {
-                        fadeOut(tween(260, delayMillis = 60)) + scaleOut(tween(340, easing = Motion.easing), targetScale = 0.35f, transformOrigin = TapOrigin.close(initialState.id))
+                        val a = initialState.arguments
+                        if (TapOrigin.grewFromCard(initialState.id, a?.getString("type"), a?.getLong("id"))) fadeOut(tween(300))
+                        else fadeOut(tween(260, delayMillis = 60)) + scaleOut(tween(340, easing = Motion.easing), targetScale = 0.35f, transformOrigin = TapOrigin.close(initialState.id))
                     },
                 ) { e ->
                     val type = MediaType.valueOf(e.arguments?.getString("type") ?: MediaType.Anime.name)
@@ -313,7 +320,7 @@ private fun UndoBar(app: AnymeXApp, modifier: Modifier = Modifier) {
     }
 }
 
-/** The three tabs side by side: swipe anywhere to move between them, or tap the glass tab bar. */
+/** The three tabs side by side. They change only from the tab bar (tap, or hold and slide): no swiping. */
 @Composable
 private fun Home(
     app: AnymeXApp,
@@ -324,11 +331,13 @@ private fun Home(
     onFriend: (String) -> Unit,
     onProfile: () -> Unit,
 ) {
-    val pager = rememberPagerState { tabs.size }
+    // [page] is the tab you're on; [pos] is where the pages are drawn (it follows a finger sliding on the tab bar).
+    var page by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+    val pos = remember { Animatable(page.toFloat()) }
     val haptics = rememberHaptics()
     // Changing tab: a light tick, and the status bar comes back.
-    LaunchedEffect(pager) {
-        snapshotFlow { pager.targetPage }.drop(1).collect {
+    LaunchedEffect(Unit) {
+        snapshotFlow { page }.drop(1).collect {
             haptics.tick()
             StatusBar.show()
         }
@@ -337,38 +346,58 @@ private fun Home(
     val haze = remember { HazeState() }
     val autoHide = rememberAutoHideStatusBar()
     val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    fun go(i: Int) = scope.launch { pager.animateScrollToPage(i, animationSpec = spring(dampingRatio = 0.85f, stiffness = 400f)) }
+    fun go(i: Int) {
+        page = i
+        scope.launch { pos.animateTo(i.toFloat(), spring(dampingRatio = 0.85f, stiffness = 400f)) }
+    }
     // A status tapped on You opens Library on that status.
     LaunchedEffect(Unit) { app.libraryFilter.collect { if (it != null) go(0) } }
     // Back from another tab goes to My list; only back from My list leaves the app.
-    BackHandler(enabled = pager.currentPage != 0) { go(0) }
+    BackHandler(enabled = page != 0) { go(0) }
 
     Box(Modifier.fillMaxSize()) {
         CompositionLocalProvider(LocalBarPadding provides navInset + 92.dp) {
-            HorizontalPager(
-                pager,
-                beyondViewportPageCount = 1,
-                // A tab change needs a deliberate swipe: past 40% of the screen or a real flick.
-                flingBehavior = PagerDefaults.flingBehavior(pager, snapPositionalThreshold = 0.4f),
-                // Tabs change only from the tab bar; sideways swipes belong to My list's status pages.
-                userScrollEnabled = false,
-                modifier = Modifier.fillMaxSize().hazeSource(haze).nestedScroll(autoHide),
-            ) { page ->
-                Box(Modifier.fillMaxSize().appBackground()) {
-                    when (page) {
+            Box(Modifier.fillMaxSize().hazeSource(haze).nestedScroll(autoHide).clipToBounds()) {
+                for (p in tabs.indices) {
+                    key(p) {
+                        Box(
+                            Modifier.fillMaxSize()
+                                .graphicsLayer {
+                                    val off = p - pos.value
+                                    translationX = off * size.width
+                                    // Pages that are fully off screen aren't drawn.
+                                    alpha = if (kotlin.math.abs(off) >= 1f) 0f else 1f
+                                }
+                                .appBackground(),
+                        ) {
+                            when (p) {
                         0 -> LibraryScreen(app, onOpen = onOpen, onEdit = onEdit, onSearch = { go(1) })
                         1 -> SearchScreen(app, onOpen = onOpen)
                         else -> YouScreen(app, onOpen = onOpen, onSettings = onSettings, onProfile = onProfile)
+                            }
+                        }
                     }
                 }
             }
         }
+        // The strip behind and under the tab bar blurs what scrolls beneath it, fading in from above.
+        val bg = MaterialTheme.colorScheme.background
+        Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(navInset + 92.dp)
+                .hazeEffect(haze) {
+                    blurRadius = 20.dp
+                    backgroundColor = bg
+                    tints = listOf(dev.chrisbanes.haze.HazeTint(bg.copy(alpha = 0.55f)))
+                    noiseFactor = 0f
+                    progressive = dev.chrisbanes.haze.HazeProgressive.verticalGradient(startIntensity = 0f, endIntensity = 1f)
+                },
+        )
         CompositionLocalProvider(LocalHaze provides haze) {
             GlassTabBar(
-                position = pager.currentPage + pager.currentPageOffsetFraction,
-                selected = pager.targetPage,
+                position = pos.value,
+                selected = page,
                 onOpen = { go(it) },
-                onSwipe = { dir -> go((pager.currentPage + dir).coerceIn(0, tabs.size - 1)) },
+                onDrag = { p -> scope.launch { pos.snapTo(p) } },
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
@@ -384,10 +413,11 @@ private fun GlassTabBar(
     position: Float,
     selected: Int,
     onOpen: (Int) -> Unit,
-    onSwipe: (Int) -> Unit,
+    onDrag: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val c = MaterialTheme.colorScheme
+    val drag by androidx.compose.runtime.rememberUpdatedState(onDrag)
     // Hold and slide: while a finger drags along the bar, the pill follows it (in tab units); letting go opens that tab.
     var dragPos by remember { mutableStateOf<Float?>(null) }
     val open by androidx.compose.runtime.rememberUpdatedState(onOpen)
@@ -403,13 +433,13 @@ private fun GlassTabBar(
                     return ((x - inset) / unit - 0.5f).coerceIn(0f, (tabs.size - 1).toFloat())
                 }
                 detectDragGesturesAfterLongPress(
-                    onDragStart = { dragPos = at(it.x) },
+                    onDragStart = { dragPos = at(it.x).also(drag) },
                     onDragEnd = {
                         dragPos?.let { open(kotlin.math.round(it).toInt()) }
                         dragPos = null
                     },
                     onDragCancel = { dragPos = null },
-                ) { change, _ -> dragPos = at(change.position.x) }
+                ) { change, _ -> dragPos = at(change.position.x).also(drag) }
             }
             .padding(6.dp),
     ) {
@@ -436,7 +466,7 @@ private fun GlassTabBar(
                     }
                 }
                 val near = 1f - abs(shown - i).coerceAtMost(1f)
-                val tint by animateColorAsState(if (on) c.onPrimaryContainer else c.onSurfaceVariant, Motion.spec(), label = "tint")
+                val tint by animateColorAsState(if (on) c.onPrimary else c.onSurfaceVariant, Motion.spec(), label = "tint")
                 Column(
                     Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(24.dp))
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onOpen(i) },

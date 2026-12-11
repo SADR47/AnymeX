@@ -10,12 +10,16 @@ import kotlinx.coroutines.flow.map
 enum class ThemeMode { Light, Dark }
 enum class MediaType { Anime, Manga }
 
+/** When to download covers and title info for your whole list ahead of time. */
+enum class DownloadAhead(val label: String) { WifiOnly("Wi-Fi only"), Always("Always"), Off("Off") }
+
 private val Context.dataStore by preferencesDataStore(name = "settings")
 
 class SettingsRepository(private val context: Context) {
     private val themeKey = stringPreferencesKey("theme")
     private val defaultTabKey = stringPreferencesKey("default_tab")
     private val hapticsKey = androidx.datastore.preferences.core.booleanPreferencesKey("haptics")
+    private val aheadKey = stringPreferencesKey("download_ahead")
     private fun recentKey(type: MediaType) = stringPreferencesKey("recent_${type.name}")
 
     val theme: Flow<ThemeMode> = context.dataStore.data.map { p ->
@@ -31,6 +35,14 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setHaptics(on: Boolean) {
         context.dataStore.edit { it[hapticsKey] = on }
+    }
+
+    val downloadAhead: Flow<DownloadAhead> = context.dataStore.data.map { p ->
+        p[aheadKey]?.let { runCatching { DownloadAhead.valueOf(it) }.getOrNull() } ?: DownloadAhead.WifiOnly
+    }
+
+    suspend fun setDownloadAhead(v: DownloadAhead) {
+        context.dataStore.edit { it[aheadKey] = v.name }
     }
 
     fun recentSearches(type: MediaType): Flow<List<String>> = context.dataStore.data.map { p ->
