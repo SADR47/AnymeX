@@ -16,7 +16,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.core.tween
 import kotlinx.coroutines.delay
 
-import com.anymex.app.ui.growIntoPage
 import com.anymex.app.ui.appBackground
 import com.anymex.app.ui.RoundIconButton
 import com.anymex.app.ui.Motion
@@ -297,7 +296,7 @@ fun DetailsScreen(
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
 
-    Box(Modifier.fillMaxSize().growIntoPage().appBackground()) {
+    Box(Modifier.fillMaxSize().appBackground()) {
         CoverGlow(cover)
         Column(Modifier.fillMaxSize()) {
             ScreenHeader(

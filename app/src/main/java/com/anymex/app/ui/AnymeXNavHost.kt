@@ -142,10 +142,11 @@ fun AnymeXRoot(app: AnymeXApp) {
 }
 
 @Composable
-private fun AnimatedVisibilityScope.Scoped(content: @Composable () -> Unit) {
-    // Every page is opaque, so a page coming in fully covers the one under it.
+private fun AnimatedVisibilityScope.Scoped(grow: Boolean = false, content: @Composable () -> Unit) {
+    // Every page is opaque, so a page coming in fully covers the one under it. [grow]: the whole page (background
+    // included) grows out of the tapped card, with the page underneath showing around it.
     CompositionLocalProvider(LocalNavScope provides this) {
-        Box(Modifier.fillMaxSize().appBackground()) { content()
+        Box(Modifier.fillMaxSize().then(if (grow) Modifier.growIntoPage() else Modifier).appBackground()) { content()
             TopFade()
         }
     }
@@ -246,7 +247,7 @@ fun AnymeXNavHost(app: AnymeXApp, nav: NavHostController = rememberNavController
                 ) { e ->
                     val type = MediaType.valueOf(e.arguments?.getString("type") ?: MediaType.Anime.name)
                     val id = e.arguments?.getLong("id") ?: 0L
-                    Scoped {
+                    Scoped(grow = true) {
                         DetailsScreen(
                             app, type, id,
                             onBack = { nav.popBackStack() },
