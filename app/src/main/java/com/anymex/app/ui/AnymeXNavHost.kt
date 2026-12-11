@@ -1,5 +1,20 @@
 package com.anymex.app.ui
 
+import com.anymex.app.UndoEvent
+import com.anymex.app.ui.screens.ProfileScreen
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.delay
+
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -42,9 +57,9 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material.icons.filled.Explore
-import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.outlined.AccountCircle as AccountCircleOutlined
 import androidx.compose.material.icons.outlined.Explore as ExploreOutlined
 import androidx.compose.material.icons.outlined.VideoLibrary as VideoLibraryOutlined
@@ -94,6 +109,7 @@ object Routes {
     const val FRIEND = "friend/{id}"
     fun friend(id: String) = "friend/${android.net.Uri.encode(id)}"
     const val SETTINGS = "settings"
+    const val PROFILE = "profile"
     const val DETAILS = "details/{type}/{id}"
     const val EDIT = "edit/{type}/{id}"
     fun details(type: MediaType, id: Long) = "details/${type.name}/$id"
@@ -103,9 +119,9 @@ object Routes {
 private data class Tab(val label: String, val icon: ImageVector, val selectedIcon: ImageVector)
 
 private val tabs = listOf(
-    Tab("Library", Icons.Outlined.VideoLibraryOutlined, Icons.Filled.VideoLibrary),
-    Tab("Discover", Icons.Outlined.ExploreOutlined, Icons.Filled.Explore),
-    Tab("You", Icons.Outlined.AccountCircleOutlined, Icons.Filled.AccountCircle),
+    Tab("Library", Icons.Outlined.VideoLibraryOutlined, Icons.Rounded.VideoLibrary),
+    Tab("Discover", Icons.Outlined.ExploreOutlined, Icons.Rounded.Explore),
+    Tab("You", Icons.Outlined.AccountCircleOutlined, Icons.Rounded.AccountCircle),
 )
 
 @Composable
@@ -137,7 +153,11 @@ private val typeArgs = listOf(
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun AnymeXNavHost(app: AnymeXApp, nav: NavHostController = rememberNavController()) {
-    val open: (MediaType, Long) -> Unit = { t, id -> nav.navigate(Routes.details(t, id)) }
+    val open: (MediaType, Long) -> Unit = { t, id ->
+        app.library.prefetch(t, id)
+        nav.navigate(Routes.details(t, id))
+    }
+    Box(Modifier.fillMaxSize()) {
     SharedTransitionLayout(Modifier.fillMaxSize()) {
         CompositionLocalProvider(LocalSharedScope provides this) {
             NavHost(
@@ -153,11 +173,11 @@ fun AnymeXNavHost(app: AnymeXApp, nav: NavHostController = rememberNavController
                     Routes.HOME,
                     // Opening a title: home stays put underneath while the card grows into the page.
                     exitTransition = {
-                        if (targetState.destination.route == Routes.DETAILS) ExitTransition.KeepUntilTransitionsFinished
+                        if (targetState.destination.route.orEmpty() in grows) ExitTransition.KeepUntilTransitionsFinished
                         else slideOutHorizontally(slide) { -it / 4 }
                     },
                     popEnterTransition = {
-                        if (initialState.destination.route == Routes.DETAILS) EnterTransition.None
+                        if (initialState.destination.route.orEmpty() in grows) EnterTransition.None
                         else slideInHorizontally(slide) { -it / 4 }
                     },
                 ) {
@@ -169,8 +189,17 @@ fun AnymeXNavHost(app: AnymeXApp, nav: NavHostController = rememberNavController
                             onSettings = { nav.navigate(Routes.SETTINGS) },
                             onFriends = { nav.navigate(Routes.FRIENDS) },
                             onFriend = { nav.navigate(Routes.friend(it)) },
+                            onProfile = { nav.navigate(Routes.PROFILE) },
                         )
                     }
+                }
+                composable(
+                    Routes.PROFILE,
+                    // The You card grows into this page and shrinks back into it.
+                    enterTransition = { fadeIn(tween(200)) },
+                    popExitTransition = { fadeOut(tween(200)) },
+                ) {
+                    Scoped { ProfileScreen(app, onBack = { nav.popBackStack() }, onOpen = open) }
                 }
                 composable(Routes.FRIENDS) {
                     Scoped {
@@ -228,6 +257,46 @@ fun AnymeXNavHost(app: AnymeXApp, nav: NavHostController = rememberNavController
             }
         }
     }
+    UndoBar(app, Modifier.align(Alignment.BottomCenter))
+    }
+}
+
+private val grows = setOf(Routes.DETAILS, Routes.PROFILE)
+
+/** Glass "Moved to Completed · Undo" bar; floats above the tab bar for a few seconds. */
+@Composable
+private fun UndoBar(app: AnymeXApp, modifier: Modifier = Modifier) {
+    var current by remember { mutableStateOf<UndoEvent?>(null) }
+    val haptics = rememberHaptics()
+    LaunchedEffect(Unit) {
+        app.undo.collectLatest { e ->
+            current = e
+            delay(4000)
+            current = null
+        }
+    }
+    AnimatedVisibility(
+        current != null,
+        enter = slideInVertically(Motion.bouncy()) { it } + fadeIn(),
+        exit = slideOutVertically(Motion.spec(Motion.EXIT)) { it } + fadeOut(),
+        modifier = modifier.navigationBarsPadding().padding(bottom = 96.dp, start = 20.dp, end = 20.dp).contentWidth(480.dp),
+    ) {
+        val e = current
+        Row(
+            Modifier.fillMaxWidth().height(52.dp).glass(RoundedCornerShape(26.dp), blur = true).padding(start = 20.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(e?.message.orEmpty(), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 1)
+            Text(
+                "Undo", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.clip(RoundedCornerShape(50)).clickable {
+                    haptics.confirm()
+                    e?.undo?.invoke()
+                    current = null
+                }.padding(horizontal = 16.dp, vertical = 10.dp),
+            )
+        }
+    }
 }
 
 /** The three tabs side by side: swipe anywhere to move between them, or tap the glass tab bar. */
@@ -239,10 +308,20 @@ private fun Home(
     onSettings: () -> Unit,
     onFriends: () -> Unit,
     onFriend: (String) -> Unit,
+    onProfile: () -> Unit,
 ) {
     val pager = rememberPagerState { tabs.size }
+    val haptics = rememberHaptics()
+    // Changing tab: a light tick, and the status bar comes back.
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.settledPage }.drop(1).collect {
+            haptics.tick()
+            StatusBar.show()
+        }
+    }
     val scope = rememberCoroutineScope()
     val haze = remember { HazeState() }
+    val autoHide = rememberAutoHideStatusBar()
     val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     fun go(i: Int) = scope.launch { pager.animateScrollToPage(i, animationSpec = spring(dampingRatio = 0.85f, stiffness = 400f)) }
     // A status tapped on You opens Library on that status.
@@ -250,12 +329,23 @@ private fun Home(
 
     Box(Modifier.fillMaxSize()) {
         CompositionLocalProvider(LocalBarPadding provides navInset + 100.dp) {
-            HorizontalPager(pager, beyondViewportPageCount = 1, modifier = Modifier.fillMaxSize().hazeSource(haze)) { page ->
+            HorizontalPager(
+                pager,
+                beyondViewportPageCount = 1,
+                // A tab change needs a deliberate swipe: past 40% of the screen or a real flick.
+                flingBehavior = PagerDefaults.flingBehavior(pager, snapPositionalThreshold = 0.4f),
+                // On Library, sideways swipes belong to its status pages; use the tab bar to leave.
+                userScrollEnabled = pager.settledPage != 0,
+                modifier = Modifier.fillMaxSize().hazeSource(haze).nestedScroll(autoHide),
+            ) { page ->
                 Box(Modifier.fillMaxSize().appBackground()) {
                     when (page) {
                         0 -> LibraryScreen(app, onOpen = onOpen, onEdit = onEdit, onSearch = { go(1) })
                         1 -> SearchScreen(app, onOpen = onOpen)
-                        else -> YouScreen(app, onOpen = onOpen, onSettings = onSettings, onFriends = onFriends, onFriend = onFriend)
+                        else -> YouScreen(
+                            app, onOpen = onOpen, onSettings = onSettings, onFriends = onFriends,
+                            onFriend = onFriend, onProfile = onProfile,
+                        )
                     }
                 }
             }
@@ -265,6 +355,7 @@ private fun Home(
                 position = pager.currentPage + pager.currentPageOffsetFraction,
                 selected = pager.targetPage,
                 onOpen = { go(it) },
+                onSwipe = { dir -> go((pager.currentPage + dir).coerceIn(0, tabs.size - 1)) },
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
@@ -276,11 +367,29 @@ private fun Home(
  * the leading edge runs ahead and the trailing edge catches up, so it stretches a little.
  */
 @Composable
-private fun GlassTabBar(position: Float, selected: Int, onOpen: (Int) -> Unit, modifier: Modifier = Modifier) {
+private fun GlassTabBar(
+    position: Float,
+    selected: Int,
+    onOpen: (Int) -> Unit,
+    onSwipe: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val c = MaterialTheme.colorScheme
+    var drag by remember { mutableFloatStateOf(0f) }
     BoxWithConstraints(
-        modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp)
-            .height(68.dp).glass(RoundedCornerShape(34.dp), blur = true).padding(6.dp),
+        modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp).contentWidth(440.dp)
+            .height(68.dp).glass(RoundedCornerShape(34.dp), blur = true)
+            // Swipe along the bar to change tab (Library's own swipes only change status).
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { drag = 0f },
+                    onDragEnd = {
+                        if (abs(drag) > 48.dp.toPx()) onSwipe(if (drag < 0) 1 else -1)
+                        drag = 0f
+                    },
+                ) { _, amount -> drag += amount }
+            }
+            .padding(6.dp),
     ) {
         val w = maxWidth / tabs.size
         val frac = position - floor(position)
@@ -310,7 +419,7 @@ private fun GlassTabBar(position: Float, selected: Int, onOpen: (Int) -> Unit, m
                 ) {
                     Icon(
                         if (on) item.selectedIcon else item.icon, contentDescription = item.label, tint = tint,
-                        modifier = Modifier.size(24.dp).graphicsLayer {
+                        modifier = Modifier.size(Dimens.glyphL).graphicsLayer {
                             val s = bounce.value * (1f + near * 0.06f)
                             scaleX = s; scaleY = s
                         },

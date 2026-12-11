@@ -122,6 +122,12 @@ class LibraryRepository(
     }
 
     /** Fresh details from MAL; kept in memory and on the phone. */
+    /** Starts loading a title the moment a finger lands on its card, so the page opens with it ready. */
+    fun prefetch(type: MediaType, id: Long) {
+        if (cachedDetails(type, id) != null) return
+        scope.launch { runCatching { details(type, id) } }
+    }
+
     suspend fun details(type: MediaType, id: Long): Node = api.details(type, id).also { n ->
         detailMem["${type.name}-$id"] = n
         withContext(Dispatchers.IO) { cache.write("d-${type.name}-$id.json", Node.serializer(), n) }

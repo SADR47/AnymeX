@@ -1,5 +1,7 @@
 package com.anymex.app.ui.screens
 
+import com.anymex.app.ui.contentWidth
+
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -14,10 +16,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -86,18 +88,18 @@ fun SettingsScreen(app: AnymeXApp, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Settings", onBack = onBack)
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()
+            Modifier.contentWidth().fillMaxHeight().verticalScroll(rememberScrollState()).navigationBarsPadding()
                 .padding(horizontal = Dimens.screen),
         ) {
             Group("Appearance") {
-                ChoiceRow(Icons.Filled.Palette, "Theme") {
+                ChoiceRow(Icons.Rounded.Palette, "Theme") {
                     LiquidPillRow(
                         listOf("Light", "Dark"), if (theme == ThemeMode.Light) 0 else 1,
                         onSelect = { scope.launch { settings.setTheme(if (it == 0) ThemeMode.Light else ThemeMode.Dark) } },
                         scrollable = false, framed = true, height = 30.dp,
                     )
                 }
-                ChoiceRow(Icons.Filled.Home, "Start on") {
+                ChoiceRow(Icons.Rounded.Home, "Start on") {
                     LiquidPillRow(
                         MediaType.entries.map { it.name }, MediaType.entries.indexOf(tab),
                         onSelect = { scope.launch { settings.setDefaultTab(MediaType.entries[it]) } },
@@ -108,14 +110,14 @@ fun SettingsScreen(app: AnymeXApp, onBack: () -> Unit) {
 
             Group("Account") {
                 if (guest) {
-                    SettingRow(Icons.Filled.Person, "Name", guestName) { renaming = true }
-                    SettingRow(Icons.Filled.Link, "Link MyAnimeList", "Uploads your list and keeps it in sync") {
+                    SettingRow(Icons.Rounded.Person, "Name", guestName) { renaming = true }
+                    SettingRow(Icons.Rounded.Link, "Link MyAnimeList", "Uploads your list and keeps it in sync") {
                         scope.launch { CustomTabsIntent.Builder().build().launchUrl(context, app.auth.loginUri()) }
                     }
                 } else {
                     val name = profile?.name ?: username
                     if (name != null) {
-                        SettingRow(Icons.AutoMirrored.Filled.OpenInNew, "MyAnimeList profile", name) {
+                        SettingRow(Icons.AutoMirrored.Rounded.OpenInNew, "MyAnimeList profile", name) {
                             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://myanimelist.net/profile/${Uri.encode(name)}")))
                         }
                     }
@@ -131,19 +133,19 @@ fun SettingsScreen(app: AnymeXApp, onBack: () -> Unit) {
             }
 
             Group("Data") {
-                SettingRow(Icons.Filled.Upload, "Back up", "Save your list to a file") {
+                SettingRow(Icons.Rounded.Upload, "Back up", "Save your list to a file") {
                     backup.launch("anymex-backup-${LocalDate.now()}.json")
                 }
-                SettingRow(Icons.Filled.Download, "Restore", "Bring a list back from a backup file") {
+                SettingRow(Icons.Rounded.Download, "Restore", "Bring a list back from a backup file") {
                     restore.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
                 }
-                SettingRow(Icons.Filled.CleaningServices, "Clear cache", "Images and saved title info. Your list stays.") {
+                SettingRow(Icons.Rounded.CleaningServices, "Clear cache", "Images and saved title info. Your list stays.") {
                     confirm = Confirm.ClearCache
                 }
             }
 
             Group("About") {
-                SettingRow(Icons.Filled.Feedback, "Send feedback", "Includes app version and phone model") {
+                SettingRow(Icons.Rounded.Feedback, "Send feedback", "Includes app version and phone model") {
                     val body = "\n\n\n---\nAnymeX ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\n" +
                         "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
                     val send = Intent(Intent.ACTION_SEND).apply {
@@ -153,7 +155,7 @@ fun SettingsScreen(app: AnymeXApp, onBack: () -> Unit) {
                     }
                     context.startActivity(Intent.createChooser(send, "Send feedback"))
                 }
-                SettingRow(Icons.Filled.Info, "Version", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", onClick = null)
+                SettingRow(Icons.Rounded.Info, "Version", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", onClick = null)
             }
 
             Spacer(Modifier.height(Dimens.section))
@@ -163,7 +165,7 @@ fun SettingsScreen(app: AnymeXApp, onBack: () -> Unit) {
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.AutoMirrored.Filled.Logout, null, modifier = Modifier.size(18.dp))
+                Icon(Icons.AutoMirrored.Rounded.Logout, null, modifier = Modifier.size(Dimens.glyph))
                 Text(if (guest) "  Start over" else "  Log out", style = MaterialTheme.typography.labelLarge)
             }
             Spacer(Modifier.height(Dimens.section))
@@ -228,7 +230,7 @@ private fun Group(title: String, content: @Composable () -> Unit) {
 @Composable
 private fun IconBubble(icon: ImageVector) {
     Box(Modifier.size(36.dp).glass(CircleShape), contentAlignment = Alignment.Center) {
-        Icon(icon, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(18.dp))
+        Icon(icon, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(Dimens.glyph))
     }
 }
 
@@ -248,7 +250,7 @@ private fun SettingRow(icon: ImageVector, title: String, value: String?, onClick
             }
         }
         if (onClick != null) {
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

@@ -2,9 +2,9 @@ package com.anymex.app.ui.screens
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -12,8 +12,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PersonAdd
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -21,11 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -35,6 +31,7 @@ import com.anymex.app.data.MediaType
 import com.anymex.app.data.Progress
 import com.anymex.app.data.label
 import com.anymex.app.data.local.EntryEntity
+import com.anymex.app.data.local.STATUS_REMOVED
 import com.anymex.app.data.malStatus
 import com.anymex.app.data.remote.Me
 import com.anymex.app.ui.AnimatedCount
@@ -46,12 +43,20 @@ import com.anymex.app.ui.Motion
 import com.anymex.app.ui.Poster
 import com.anymex.app.ui.PosterRow
 import com.anymex.app.ui.RoundIconButton
+import com.anymex.app.ui.ScreenHeader
 import com.anymex.app.ui.SectionHeader
+import com.anymex.app.ui.TypeToggle
+import com.anymex.app.ui.appBackground
+import com.anymex.app.ui.contentWidth
 import com.anymex.app.ui.glass
+import com.anymex.app.ui.rememberAutoHideStatusBar
+import com.anymex.app.ui.rememberHaptics
+import com.anymex.app.ui.sharedContainer
+import com.anymex.app.ui.squish
 import com.anymex.app.ui.statusStyle
 import java.util.Locale
 
-/** Profile, stats, how your list splits, formats you watch, this year, friends and your top rated. */
+/** Who you are and what you're up to, at a glance. Tap the card for all your stats. */
 @Composable
 fun YouScreen(
     app: AnymeXApp,
@@ -59,83 +64,55 @@ fun YouScreen(
     onSettings: () -> Unit,
     onFriends: () -> Unit,
     onFriend: (String) -> Unit,
+    onProfile: () -> Unit,
 ) {
     val library = app.library
-    val guest by app.authStore.isGuest.collectAsStateWithLifecycle(false)
-    val guestName by app.authStore.guestName.collectAsStateWithLifecycle("You")
-    var me by remember { mutableStateOf<Me?>(library.cachedProfile()) }
-    LaunchedEffect(guest) { if (!guest) runCatching { library.profile() }.getOrNull()?.let { me = it } }
+    val you = rememberYou(app)
     val allOrNull by library.allState.collectAsStateWithLifecycle()
-    val all = allOrNull.orEmpty()
-    val typeOrNull by app.currentType.collectAsStateWithLifecycle()
-    val type = typeOrNull ?: MediaType.Anime
+    val all = allOrNull.orEmpty().filter { it.status != STATUS_REMOVED }
     val friends by remember { app.social.friends() }.collectAsStateWithLifecycle(emptyList())
-
-    val mine = remember(all, type) { all.filter { it.type == type.name } }
-    val anime = remember(all) { all.filter { it.type == MediaType.Anime.name } }
+    val recent = remember(all) { all.filter { it.updatedAt != null }.sortedByDescending { it.updatedAt }.take(12) }
     val topRated = remember(all) { all.filter { it.status == "completed" && it.score > 0 }.sortedByDescending { it.score }.take(12) }
-    val finishedYear = remember(all) { Progress.finishedThisYear(all) }
-    val inProgress = all.count { it.status == "watching" || it.status == "reading" }
-    // MAL's own numbers when signed in; worked out from the list on the phone for guests.
-    val localEpisodes = anime.sumOf { it.progress }
-    val scored = all.filter { it.score > 0 }
-    val stats = me?.stats.takeIf { !guest }
-    val episodes = stats?.episodes ?: localEpisodes
-    val days = stats?.days ?: (localEpisodes * 24 / 1440.0)
-    val mean = stats?.meanScore ?: (if (scored.isEmpty()) 0.0 else scored.map { it.score }.average())
+    val interaction = remember { MutableInteractionSource() }
+    val haptics = rememberHaptics()
 
-    val name = if (guest) guestName else me?.name ?: "You"
-    val since = me?.joinedAt?.take(4)?.takeIf { !guest }
-
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBarPadding.current + Dimens.section)) {
+    LazyColumn(
+        Modifier.fillMaxSize().contentWidth().nestedScroll(rememberAutoHideStatusBar()),
+        contentPadding = PaddingValues(bottom = LocalBarPadding.current + Dimens.section),
+    ) {
         item {
             HeaderBand {
-                Row(
+                Column(
                     Modifier.padding(horizontal = Dimens.screen, vertical = Dimens.gapS).fillMaxWidth()
-                        .glass(RoundedCornerShape(24.dp)).padding(Dimens.gapL),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Avatar(name, me?.picture.takeIf { !guest }, Dimens.avatarL)
-                    Column(Modifier.weight(1f).padding(horizontal = Dimens.gapM)) {
-                        Text(name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-                            Text(
-                                if (guest) "Guest" else "MyAnimeList",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.glass(RoundedCornerShape(50), selected = true).padding(horizontal = 8.dp, vertical = 3.dp),
-                            )
-                            if (since != null) {
-                                Text("  since $since", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+                        .squish(interaction, 0.97f)
+                        .sharedContainer("profile", 24.dp)
+                        .glass(RoundedCornerShape(24.dp))
+                        .clickable(interaction, indication = null) {
+                            haptics.tap()
+                            onProfile()
                         }
+                        .padding(Dimens.gapL),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(you.name, you.picture, Dimens.avatarL)
+                        Column(Modifier.weight(1f).padding(horizontal = Dimens.gapM)) {
+                            Text(you.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Badge(you)
+                        }
+                        RoundIconButton(Icons.Rounded.Settings, "Settings", onSettings)
                     }
-                    RoundIconButton(Icons.Filled.Settings, "Settings", onSettings)
+                    Row(Modifier.padding(top = Dimens.gapL)) {
+                        MiniStat(all.size.toFloat(), { "${it.toInt()}" }, "Titles", "you-titles", Modifier.weight(1f))
+                        MiniStat(you.episodes.toFloat(), { "${it.toInt()}" }, "Episodes", "you-episodes", Modifier.weight(1f))
+                        MiniStat(you.mean.toFloat(), { if (it > 0f) String.format(Locale.US, "%.2f", it) else "–" }, "Mean score", "you-mean", Modifier.weight(1f))
+                    }
+                    Text(
+                        "See all stats",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(top = Dimens.gapM).align(Alignment.End),
+                    )
                 }
-            }
-        }
-        item {
-            Row(Modifier.padding(horizontal = Dimens.screen, vertical = Dimens.gapS), horizontalArrangement = Arrangement.spacedBy(Dimens.gapS)) {
-                StatTile(episodes.toFloat(), { "${it.toInt()}" }, "episodes", Modifier.weight(1f))
-                StatTile(days.toFloat(), { String.format(Locale.US, "%.1f", it) }, "days", Modifier.weight(1f))
-                StatTile(mean.toFloat().takeIf { it > 0 }, { String.format(Locale.US, "%.2f", it) }, "mean score", Modifier.weight(1f))
-            }
-        }
-        item {
-            SectionHeader("Your ${type.name.lowercase()} list", trailing = "${mine.count { it.status != "removed" }} titles")
-            StatusBar(mine, type) { f ->
-                app.libraryFilter.value = f
-            }
-        }
-        item {
-            SectionHeader("Formats")
-            FormatRing(mine)
-        }
-        item {
-            SectionHeader("This year")
-            Row(Modifier.padding(horizontal = Dimens.screen), horizontalArrangement = Arrangement.spacedBy(Dimens.gapS)) {
-                StatTile(finishedYear.toFloat(), { "${it.toInt()}" }, "finished", Modifier.weight(1f))
-                StatTile(inProgress.toFloat(), { "${it.toInt()}" }, "in progress", Modifier.weight(1f))
             }
         }
         item {
@@ -145,17 +122,38 @@ fun YouScreen(
                 horizontalArrangement = Arrangement.spacedBy(Dimens.gapM),
             ) {
                 item {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(64.dp).clickable(onClick = onFriends)) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.width(64.dp).clip(RoundedCornerShape(12.dp)).clickable {
+                            haptics.tap()
+                            onFriends()
+                        },
+                    ) {
                         Box(Modifier.size(Dimens.avatarL).glass(CircleShape), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Filled.PersonAdd, "Follow someone", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(22.dp))
+                            Icon(Icons.Rounded.PersonAdd, "Follow someone", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(Dimens.glyph))
                         }
                         Text("Follow", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 6.dp))
                     }
                 }
                 items(friends, key = { it.id }) { p ->
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(64.dp).clickable { onFriend(p.id) }) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.width(64.dp).clip(RoundedCornerShape(12.dp)).clickable { onFriend(p.id) },
+                    ) {
                         Avatar(p.name, p.avatarUrl, Dimens.avatarL)
                         Text(p.name, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                    }
+                }
+            }
+        }
+        if (recent.isNotEmpty()) {
+            item { SectionHeader("Recently updated") }
+            item {
+                PosterRow {
+                    items(recent, key = { "r" + it.type + it.malId }) { e ->
+                        val type = MediaType.valueOf(e.type)
+                        val line = if (e.progress > 0) "${if (type == MediaType.Anime) "Ep" else "Ch"} ${e.progress}" else statusStyle(e.status).first
+                        Poster(e.cover, e.title, line, onClick = { onOpen(type, e.malId) })
                     }
                 }
             }
@@ -164,7 +162,7 @@ fun YouScreen(
             item { SectionHeader("Your top rated") }
             item {
                 PosterRow {
-                    items(topRated, key = { it.type + it.malId }) { e ->
+                    items(topRated, key = { "t" + it.type + it.malId }) { e ->
                         Poster(e.cover, e.title, "★ ${e.score}", onClick = { onOpen(MediaType.valueOf(e.type), e.malId) })
                     }
                 }
@@ -173,25 +171,147 @@ fun YouScreen(
     }
 }
 
+/** Everything about you: the You card grows into this page. */
 @Composable
-private fun StatTile(value: Float?, format: (Float) -> String, label: String, modifier: Modifier) {
-    Column(
-        modifier.glass(RoundedCornerShape(Dimens.cardRadius)).padding(vertical = Dimens.gapL, horizontal = Dimens.gapS),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        val style = MaterialTheme.typography.headlineSmall
-        if (value == null) Text("–", style = style) else AnimatedCount(value, format, style)
+fun ProfileScreen(app: AnymeXApp, onBack: () -> Unit, onOpen: (MediaType, Long) -> Unit) {
+    val library = app.library
+    val you = rememberYou(app)
+    val allOrNull by library.allState.collectAsStateWithLifecycle()
+    val all = allOrNull.orEmpty().filter { it.status != STATUS_REMOVED }
+    val typeOrNull by app.currentType.collectAsStateWithLifecycle()
+    var type by remember { mutableStateOf(typeOrNull ?: MediaType.Anime) }
+    val mine = remember(all, type) { all.filter { it.type == type.name } }
+    val finishedYear = remember(all) { Progress.finishedThisYear(all) }
+    val inProgress = all.count { it.status == "watching" || it.status == "reading" }
+
+    Box(Modifier.fillMaxSize().sharedContainer("profile", 24.dp).appBackground()) {
+        LazyColumn(
+            Modifier.fillMaxSize().contentWidth(),
+            contentPadding = PaddingValues(bottom = Dimens.section),
+        ) {
+            item { ScreenHeader("Profile", onBack = onBack) }
+            item {
+                Column(Modifier.fillMaxWidth().padding(top = Dimens.gapS), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Avatar(you.name, you.picture, 88.dp)
+                    Text(you.name, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = Dimens.gapM))
+                    Badge(you)
+                }
+            }
+            item {
+                SectionHeader("Overall")
+                Row(Modifier.padding(horizontal = Dimens.screen), horizontalArrangement = Arrangement.spacedBy(Dimens.gapS)) {
+                    StatTile(you.episodes.toFloat(), { "${it.toInt()}" }, "Episodes", "p-episodes", Modifier.weight(1f))
+                    StatTile(you.days.toFloat(), { String.format(Locale.US, "%.1f", it) }, "Days", "p-days", Modifier.weight(1f))
+                    StatTile(you.mean.toFloat(), { if (it > 0f) String.format(Locale.US, "%.2f", it) else "–" }, "Mean score", "p-mean", Modifier.weight(1f))
+                }
+            }
+            item {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = Dimens.screen).padding(top = Dimens.section, bottom = Dimens.gapM),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Your list", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    TypeToggle(type, { type = it })
+                }
+                StatusBar(mine, type) { f ->
+                    app.currentType.value = type
+                    app.libraryFilter.value = f
+                    onBack()
+                }
+            }
+            item {
+                SectionHeader("This year")
+                Row(Modifier.padding(horizontal = Dimens.screen), horizontalArrangement = Arrangement.spacedBy(Dimens.gapS)) {
+                    StatTile(finishedYear.toFloat(), { "${it.toInt()}" }, "Finished", "p-year", Modifier.weight(1f))
+                    StatTile(inProgress.toFloat(), { "${it.toInt()}" }, "In progress", "p-progress", Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+/** Name, picture and totals: MAL's own numbers when signed in, worked out from the list for guests. */
+private class You(
+    val name: String,
+    val picture: String?,
+    val guest: Boolean,
+    val since: String?,
+    val episodes: Int,
+    val days: Double,
+    val mean: Double,
+)
+
+@Composable
+private fun rememberYou(app: AnymeXApp): You {
+    val library = app.library
+    val guest by app.authStore.isGuest.collectAsStateWithLifecycle(false)
+    val guestName by app.authStore.guestName.collectAsStateWithLifecycle("You")
+    var me by remember { mutableStateOf<Me?>(library.cachedProfile()) }
+    LaunchedEffect(guest) { if (!guest) runCatching { library.profile() }.getOrNull()?.let { me = it } }
+    val allOrNull by library.allState.collectAsStateWithLifecycle()
+    val all = allOrNull.orEmpty().filter { it.status != STATUS_REMOVED }
+    val localEpisodes = all.filter { it.type == MediaType.Anime.name }.sumOf { it.progress }
+    val scored = all.filter { it.score > 0 }
+    val stats = me?.stats.takeIf { !guest }
+    return You(
+        name = if (guest) guestName else me?.name ?: "You",
+        picture = me?.picture.takeIf { !guest },
+        guest = guest,
+        since = me?.joinedAt?.take(4)?.takeIf { !guest },
+        episodes = stats?.episodes ?: localEpisodes,
+        days = stats?.days ?: (localEpisodes * 24 / 1440.0),
+        mean = stats?.meanScore ?: (if (scored.isEmpty()) 0.0 else scored.map { it.score }.average()),
+    )
+}
+
+@Composable
+private fun Badge(you: You) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+        Text(
+            if (you.guest) "Guest" else "MyAnimeList",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            modifier = Modifier.glass(RoundedCornerShape(50), selected = true).padding(horizontal = 8.dp, vertical = 3.dp),
+        )
+        if (you.since != null) {
+            Text("  Since ${you.since}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun MiniStat(value: Float, format: (Float) -> String, label: String, key: String, modifier: Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        AnimatedCount(value, format, MaterialTheme.typography.titleMedium, key = key)
         Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
-/** One liquid bar split by status; segments grow in. Tap a status to open it in Library. */
+@Composable
+private fun StatTile(value: Float, format: (Float) -> String, label: String, key: String, modifier: Modifier) {
+    Column(
+        modifier.glass(RoundedCornerShape(Dimens.cardRadius)).padding(vertical = Dimens.gapL, horizontal = Dimens.gapS),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        AnimatedCount(value, format, MaterialTheme.typography.headlineSmall, key = key)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** The status bar grows in only the first time per app run. */
+private var grown = false
+
+/** One liquid bar split by status. Tap a status to open it in Library. */
 @Composable
 private fun StatusBar(entries: List<EntryEntity>, type: MediaType, onOpen: (ListFilter) -> Unit) {
     val counts = ListFilter.entries.map { f -> f to entries.count { it.status == f.malStatus(type) } }
     val total = counts.sumOf { it.second }.coerceAtLeast(1)
-    val grow = remember { Animatable(0f) }
-    LaunchedEffect(total) { grow.animateTo(1f, tween(900, easing = Motion.easing)) }
+    val grow = remember { Animatable(if (grown) 1f else 0f) }
+    val haptics = rememberHaptics()
+    LaunchedEffect(Unit) {
+        grow.animateTo(1f, tween(900, easing = Motion.easing))
+        grown = true
+    }
     Column(Modifier.padding(horizontal = Dimens.screen).glass(RoundedCornerShape(Dimens.cardRadius)).padding(Dimens.gapL)) {
         Row(Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))) {
             counts.forEach { (f, n) ->
@@ -208,7 +328,10 @@ private fun StatusBar(entries: List<EntryEntity>, type: MediaType, onOpen: (List
                 row.forEach { (f, n) ->
                     val color = statusStyle(f.malStatus(type)).second
                     Row(
-                        Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable { onOpen(f) }.padding(vertical = 6.dp),
+                        Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable {
+                            haptics.tick()
+                            onOpen(f)
+                        }.padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(Modifier.size(8.dp).clip(CircleShape).background(color))
@@ -217,58 +340,6 @@ private fun StatusBar(entries: List<EntryEntity>, type: MediaType, onOpen: (List
                     }
                 }
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
-            }
-        }
-    }
-}
-
-/** Liquid ring of the formats you watch (TV, Movie, OVA...); draws itself in. */
-@Composable
-private fun FormatRing(entries: List<EntryEntity>) {
-    val formats = remember(entries) {
-        entries.mapNotNull { it.meta.substringBefore(" · ").trim().ifBlank { null } }
-            .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }
-            .let { list -> list.take(4).map { it.key to it.value } + listOfNotNull(list.drop(4).sumOf { it.value }.takeIf { it > 0 }?.let { "Other" to it }) }
-    }
-    if (formats.isEmpty()) {
-        Text(
-            "Add titles to see what you watch most.",
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = Dimens.screen),
-        )
-        return
-    }
-    val c = MaterialTheme.colorScheme
-    val palette = listOf(c.primary, c.onPrimaryContainer, c.tertiary, Color(0xFF7FC8FF), c.onSurfaceVariant)
-    val total = formats.sumOf { it.second }.toFloat()
-    val sweep = remember { Animatable(0f) }
-    LaunchedEffect(total) { sweep.animateTo(1f, tween(1100, easing = Motion.easing)) }
-    Row(
-        Modifier.padding(horizontal = Dimens.screen).fillMaxWidth().glass(RoundedCornerShape(Dimens.cardRadius)).padding(Dimens.gapL),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Canvas(Modifier.size(110.dp)) {
-            val stroke = 14.dp.toPx()
-            val inset = stroke / 2
-            val arc = Size(size.width - stroke, size.height - stroke)
-            drawArc(Color.White.copy(alpha = 0.06f), 0f, 360f, false, Offset(inset, inset), arc, style = Stroke(stroke))
-            var start = -90f
-            formats.forEachIndexed { i, (_, n) ->
-                val angle = 360f * n / total * sweep.value
-                drawArc(
-                    palette[i % palette.size].copy(alpha = 0.85f), start, (angle - 3f).coerceAtLeast(0.5f), false,
-                    Offset(inset, inset), arc, style = Stroke(stroke, cap = StrokeCap.Round),
-                )
-                start += angle
-            }
-        }
-        Column(Modifier.padding(start = Dimens.gapL), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            formats.forEachIndexed { i, (f, n) ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(8.dp).clip(CircleShape).background(palette[i % palette.size]))
-                    Text("  $f", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("  $n", style = MaterialTheme.typography.labelMedium)
-                }
             }
         }
     }

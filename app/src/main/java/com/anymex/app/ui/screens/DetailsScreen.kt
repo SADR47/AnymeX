@@ -1,11 +1,23 @@
 package com.anymex.app.ui.screens
 
+import com.anymex.app.UndoEvent
+import com.anymex.app.ui.StatusBar
+import com.anymex.app.ui.rememberHaptics
+import com.anymex.app.ui.GlyphButton
+import com.anymex.app.ui.Glyph
+import android.content.res.Configuration
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.core.tween
+import kotlinx.coroutines.delay
+
 import com.anymex.app.ui.sharedCard
 import com.anymex.app.ui.appBackground
 import com.anymex.app.ui.RoundIconButton
 import com.anymex.app.ui.Motion
 import androidx.compose.animation.animateContentSize
-import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.rounded.Remove
 
 import com.anymex.app.ui.StatusChip
 import com.anymex.app.ui.PlusButton
@@ -43,11 +55,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -86,8 +98,8 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.automirrored.filled.*
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.automirrored.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -132,99 +144,124 @@ fun DetailsScreen(app: AnymeXApp, type: MediaType, id: Long, onBack: () -> Unit,
     var recommending by remember { mutableStateOf(false) }
     if (recommending) RecommendDialog(app, title) { recommending = false }
 
-    Box(Modifier.fillMaxSize().sharedCard(type, id).appBackground()) {
-    CoverGlow(cover)
-    Column(Modifier.fillMaxSize()) {
-        ScreenHeader(
-            "",
-            onBack = onBack,
-            actions = {
-                if (e != null) RoundIconButton(Icons.Filled.Edit, "Edit entry", onEdit)
-            },
-        )
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()
-                .padding(start = Dimens.screen, end = Dimens.screen, top = Dimens.gapS, bottom = Dimens.section),
-            verticalArrangement = Arrangement.spacedBy(Dimens.gapM),
-        ) {
-            // Cover beside title and facts.
-            Row {
-                Cover(cover, Modifier.width(Dimens.posterLarge).aspectRatio(0.7f).sharedCover(type, id), RoundedCornerShape(16.dp))
-                Column(Modifier.weight(1f).padding(start = Dimens.gapL)) {
-                    Text(title, style = MaterialTheme.typography.headlineSmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                    e?.let { StatusChip(it.status, Modifier.padding(top = Dimens.gapS)) }
-                    n?.altTitles?.ja?.takeIf { it.isNotBlank() }?.let {
-                        Text(
-                            it, style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 2.dp),
-                        )
-                    }
-                    if (n != null) {
-                        val total = n.total(type)
-                        val facts = listOfNotNull(
-                            n.meta().takeIf { it.isNotBlank() },
-                            listOfNotNull(
-                                if (total > 0) "$total ${if (type == MediaType.Anime) "episodes" else "chapters"}" else null,
-                                n.statusLabel(),
-                            ).joinToString(" · ").ifBlank { null },
-                            n.creators(),
-                        )
-                        Column(Modifier.padding(top = Dimens.gapS), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            facts.forEach {
-                                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+    // Full screen while reading about a title.
+    DisposableEffect(Unit) {
+        StatusBar.hide()
+        onDispose { StatusBar.show() }
+    }
+    // The heavy parts (blurred backdrop, genres, synopsis) fade in once the page has finished growing,
+    // so the opening animation stays smooth.
+    var ready by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(320)
+        ready = true
+    }
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val haptics = rememberHaptics()
+
+    val info: @Composable ColumnScope.() -> Unit = {
+        // Cover beside title and facts.
+        Row {
+            Cover(cover, Modifier.width(Dimens.posterLarge).aspectRatio(0.7f), RoundedCornerShape(16.dp))
+            Column(Modifier.weight(1f).padding(start = Dimens.gapL)) {
+                Text(title, style = MaterialTheme.typography.headlineSmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                e?.let { StatusChip(it.status, Modifier.padding(top = Dimens.gapS)) }
+                n?.altTitles?.ja?.takeIf { it.isNotBlank() }?.let {
+                    Text(
+                        it, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+                if (n != null) {
+                    val total = n.total(type)
+                    val facts = listOfNotNull(
+                        n.meta().takeIf { it.isNotBlank() },
+                        listOfNotNull(
+                            if (total > 0) "$total ${if (type == MediaType.Anime) "Episodes" else "Chapters"}" else null,
+                            n.statusLabel(),
+                        ).joinToString(" · ").ifBlank { null },
+                        n.creators(),
+                    )
+                    Column(Modifier.padding(top = Dimens.gapS), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        facts.forEach {
+                            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
             }
+        }
 
-            if (n != null && n.genres.isNotEmpty()) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.gapS), verticalArrangement = Arrangement.spacedBy(Dimens.gapS)) {
-                    n.genres.forEach { g ->
-                        Text(
-                            g.name, style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.glass(RoundedCornerShape(50))
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
-                        )
-                    }
+        AnimatedVisibility(ready && n != null && n.genres.isNotEmpty(), enter = fadeIn(Motion.spec())) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.gapS), verticalArrangement = Arrangement.spacedBy(Dimens.gapS)) {
+                n?.genres.orEmpty().forEach { g ->
+                    Text(
+                        g.name, style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.glass(RoundedCornerShape(50))
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                    )
                 }
             }
+        }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(Dimens.gapS)) {
-                RatingTile("MAL score", n?.mean?.let { String.format(Locale.US, "%.2f", it) } ?: "–", n?.rank?.let { "#$it" }, Modifier.weight(1f))
-                RatingTile("Your score", e?.score?.takeIf { it > 0 }?.toString() ?: "–", null, Modifier.weight(1f))
-            }
+        Row(horizontalArrangement = Arrangement.spacedBy(Dimens.gapS)) {
+            RatingTile("MAL score", n?.mean?.let { String.format(Locale.US, "%.2f", it) } ?: "–", n?.rank?.let { "#$it" }, Modifier.weight(1f))
+            RatingTile("Your score", e?.score?.takeIf { it > 0 }?.toString() ?: "–", null, Modifier.weight(1f))
+        }
+    }
 
-            if (e != null) {
-                ProgressCard(
-                    e, type,
-                    onPlus = { scope.launch { library.increment(type, id) } },
-                    onMinus = { library.save(type, id, e.status, e.progress - 1, e.score) },
-                )
-            } else if (n != null) {
-                PillButton("Add to list", onClick = { library.add(type, n) }, modifier = Modifier.fillMaxWidth(), icon = Icons.Filled.Add, accent = true)
-            }
+    val more: @Composable ColumnScope.() -> Unit = {
+        if (e != null) {
+            ProgressCard(
+                e, type,
+                onPlus = {
+                    scope.launch {
+                        val updated = library.increment(type, id)
+                        if (updated != null && updated.status != e.status) {
+                            app.undo.tryEmit(UndoEvent("Marked as ${statusName(updated.status)}") {
+                                library.save(type, id, e.status, e.progress, e.score)
+                            })
+                        }
+                    }
+                },
+                onMinus = { library.save(type, id, e.status, e.progress - 1, e.score) },
+            )
+        } else if (n != null) {
+            PillButton(
+                "Add to list",
+                onClick = {
+                    haptics.confirm()
+                    library.add(type, n)
+                },
+                modifier = Modifier.fillMaxWidth(), icon = Icons.Rounded.Add, accent = true,
+            )
+        }
 
+        AnimatedVisibility(ready, enter = fadeIn(Motion.spec())) {
             n?.synopsis?.takeIf { it.isNotBlank() }?.let {
                 Column {
                     SectionHeader("Synopsis", inset = false)
                     // First paragraph only, without MAL's "[Written by ...]" credit; tap to read the rest.
-                    val paragraphs = it.split("\n").map { p -> p.trim() }
-                        .filter { p -> p.isNotBlank() && !p.startsWith("[Written by") && !p.startsWith("(Source:") }
-                    var more by remember { mutableStateOf(false) }
+                    val paragraphs = remember(it) {
+                        it.split("\n").map { p -> p.trim() }
+                            .filter { p -> p.isNotBlank() && !p.startsWith("[Written by") && !p.startsWith("(Source:") }
+                    }
+                    var open by remember { mutableStateOf(false) }
                     Column(
                         Modifier.animateContentSize(Motion.soft()).clip(RoundedCornerShape(12.dp))
-                            .clickable(enabled = paragraphs.size > 1) { more = !more },
+                            .clickable(enabled = paragraphs.size > 1) {
+                                haptics.tick()
+                                open = !open
+                            },
                     ) {
                         Text(
-                            if (more) paragraphs.joinToString("\n\n") else paragraphs.firstOrNull().orEmpty(),
+                            if (open) paragraphs.joinToString("\n\n") else paragraphs.firstOrNull().orEmpty(),
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
                         )
                         if (paragraphs.size > 1) {
                             Text(
-                                if (more) "Show less" else "Read more",
+                                if (open) "Show less" else "Read more",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.padding(top = Dimens.gapS),
@@ -233,12 +270,42 @@ fun DetailsScreen(app: AnymeXApp, type: MediaType, id: Long, onBack: () -> Unit,
                     }
                 }
             }
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
+
+    Box(Modifier.fillMaxSize().sharedCard(type, id).appBackground()) {
+        AnimatedVisibility(ready, enter = fadeIn(tween(500))) { CoverGlow(cover) }
+        Column(Modifier.fillMaxSize()) {
+            ScreenHeader(
+                "",
+                onBack = onBack,
+                actions = {
+                    if (e != null) RoundIconButton(Icons.Rounded.Edit, "Edit entry", onEdit)
+                },
+            )
+            val pane = Modifier.padding(start = Dimens.screen, end = Dimens.screen, top = Dimens.gapS, bottom = Dimens.section)
+            val gap = Arrangement.spacedBy(Dimens.gapM)
+            if (landscape) {
+                // Sideways: the title on the left, progress and synopsis on the right, each scrolling on its own.
+                Row(Modifier.fillMaxSize().navigationBarsPadding()) {
+                    Column(Modifier.weight(0.45f).fillMaxHeight().verticalScroll(rememberScrollState()).then(pane), verticalArrangement = gap, content = info)
+                    Column(Modifier.weight(0.55f).fillMaxHeight().verticalScroll(rememberScrollState()).then(pane), verticalArrangement = gap, content = more)
+                }
+            } else {
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().then(pane),
+                    verticalArrangement = gap,
+                ) {
+                    info()
+                    more()
+                }
+            }
+        }
     }
 }
 
+/** The cover, heavily blurred and faded into the page, so each title tints its own screen. */
 /** The cover, heavily blurred and faded into the page, so each title tints its own screen. */
 @Composable
 private fun CoverGlow(url: String?) {
@@ -255,7 +322,7 @@ private fun RatingTile(label: String, value: String, extra: String?, modifier: M
     Column(modifier.glass(RoundedCornerShape(Dimens.cardRadius)).padding(horizontal = Dimens.gapL, vertical = 14.dp)) {
         Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-            Icon(Icons.Filled.Star, null, tint = Color(0xFFFFC857), modifier = Modifier.size(20.dp))
+            Icon(Icons.Rounded.Star, null, tint = Color(0xFFFFC857), modifier = Modifier.size(Dimens.glyph))
             Text(" $value", style = MaterialTheme.typography.titleLarge)
             if (extra != null) {
                 Spacer(Modifier.weight(1f))
@@ -285,7 +352,7 @@ private fun ProgressCard(e: EntryEntity, type: MediaType, onPlus: () -> Unit, on
         Modifier.fillMaxWidth().glass(RoundedCornerShape(Dimens.cardRadius)).padding(horizontal = Dimens.gapM, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RoundIconButton(Icons.Filled.Remove, "One less", onMinus, enabled = e.progress > 0)
+        GlyphButton(Glyph.Minus, "One less", onMinus, enabled = e.progress > 0)
         Column(Modifier.weight(1f).padding(horizontal = Dimens.gapM), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val grey = MaterialTheme.colorScheme.onSurfaceVariant

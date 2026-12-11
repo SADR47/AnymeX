@@ -47,6 +47,9 @@ class AnymeXApp : Application() {
     /** Which side (anime or manga) the user is on; shared by My list and Search. */
     val currentType = kotlinx.coroutines.flow.MutableStateFlow<com.anymex.app.data.MediaType?>(null)
 
+    /** "Moved to Completed · Undo" messages; shown by the nav host above every page. */
+    val undo = kotlinx.coroutines.flow.MutableSharedFlow<UndoEvent>(extraBufferCapacity = 4)
+
     /** Set by You (status bar tap): Library jumps to this status, then clears it. */
     val libraryFilter = kotlinx.coroutines.flow.MutableStateFlow<com.anymex.app.data.ListFilter?>(null)
 
@@ -56,3 +59,6 @@ class AnymeXApp : Application() {
         library.clearCache()
     }
 }
+
+/** A change the user can take back for a few seconds. */
+class UndoEvent(val message: String, val undo: () -> Unit)

@@ -27,8 +27,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -65,8 +65,8 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.automirrored.filled.*
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.automirrored.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -119,7 +119,7 @@ fun EditorScreen(app: AnymeXApp, type: MediaType, id: Long, onClose: () -> Unit)
         ScreenHeader(
             "Edit",
             onBack = onClose,
-            backIcon = Icons.Filled.Close,
+            backIcon = Icons.Rounded.Close,
             actions = {
                 TextButton(onClick = {
                     library.save(type, id, status, progress, score)
@@ -159,7 +159,7 @@ fun EditorScreen(app: AnymeXApp, type: MediaType, id: Long, onClose: () -> Unit)
                 }
             }
 
-            SectionHeader("Progress", trailing = "${if (e.total > 0) e.total else "?"} ${type.unit()}", inset = false)
+            SectionHeader("Progress", trailing = "${if (e.total > 0) e.total else "?"} ${if (type == MediaType.Anime) "Episodes" else "Chapters"}", inset = false)
             val max = if (e.total > 0) e.total else maxOf(progress + 200, 500)
             HorizontalPicker(
                 values = (0..max).toList(),
@@ -182,7 +182,7 @@ fun EditorScreen(app: AnymeXApp, type: MediaType, id: Long, onClose: () -> Unit)
             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
             modifier = Modifier.padding(Dimens.gapS),
         ) {
-            Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(Dimens.glyph))
             Spacer(Modifier.width(Dimens.gapS))
             Text("Remove from list", style = MaterialTheme.typography.labelLarge)
         }

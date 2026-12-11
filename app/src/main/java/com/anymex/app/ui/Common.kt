@@ -1,5 +1,11 @@
 package com.anymex.app.ui
 
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.geometry.Size
+
 import androidx.compose.ui.focus.onFocusChanged
 
 import androidx.compose.ui.graphics.compositeOver
@@ -27,8 +33,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.*
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.rounded.*
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -94,6 +100,9 @@ object Dimens {
     val button = 44.dp
     val control = 34.dp
     val icon = 40.dp
+    /** Every icon is one of two sizes: [glyph] in buttons and rows, [glyphL] in the tab bar. */
+    val glyph = 20.dp
+    val glyphL = 24.dp
     val bar = 5.dp
     val corner = 6.dp
     val header = 64.dp
@@ -119,6 +128,111 @@ val LocalHaze = staticCompositionLocalOf<HazeState?> { null }
 /** Space lists leave at the bottom so the floating tab bar never covers the last row. */
 val LocalBarPadding = compositionLocalOf { 0.dp }
 
+/** Widest content gets on big or sideways screens; wider than this and it sits centred. */
+val MaxContentWidth = 720.dp
+
+/** Centres content and caps its width (landscape, tablets). */
+fun Modifier.contentWidth(max: Dp = MaxContentWidth): Modifier = fillMaxWidth().wrapContentWidth().widthIn(max = max)
+
+/**
+ * The app's haptics, one feel per kind of moment:
+ * [tick] for choosing (tabs, chips, switches, pickers), [tap] for buttons, [confirm] for actions that change
+ * your list, [heavy] for big moments (finishing a show, long press).
+ */
+class Haptics(private val view: android.view.View) {
+    fun tick() {
+        view.performHapticFeedback(
+            if (android.os.Build.VERSION.SDK_INT >= 34) android.view.HapticFeedbackConstants.SEGMENT_TICK
+            else android.view.HapticFeedbackConstants.CLOCK_TICK,
+        )
+    }
+    fun tap() { view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP) }
+    fun confirm() {
+        view.performHapticFeedback(
+            if (android.os.Build.VERSION.SDK_INT >= 30) android.view.HapticFeedbackConstants.CONFIRM
+            else android.view.HapticFeedbackConstants.VIRTUAL_KEY,
+        )
+    }
+    fun heavy() { view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) }
+}
+
+@Composable
+fun rememberHaptics(): Haptics {
+    val view = LocalView.current
+    return remember(view) { Haptics(view) }
+}
+
+/** Shows or hides the status bar; swiping down from the top edge brings it back for a moment. */
+object StatusBar {
+    private var controller: androidx.core.view.WindowInsetsControllerCompat? = null
+    var hidden by mutableStateOf(false)
+        private set
+
+    fun attach(window: android.view.Window, view: android.view.View) {
+        controller = androidx.core.view.WindowCompat.getInsetsController(window, view).also {
+            it.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+    }
+
+    fun hide() {
+        if (hidden) return
+        hidden = true
+        controller?.hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+    }
+
+    fun show() {
+        if (!hidden) return
+        hidden = false
+        controller?.show(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+    }
+}
+
+/** Put on a scrolling list: scrolling down hides the status bar, scrolling up brings it back. */
+@Composable
+fun rememberAutoHideStatusBar(): androidx.compose.ui.input.nestedscroll.NestedScrollConnection = remember {
+    object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+        private var travel = 0f
+        override fun onPreScroll(
+            available: Offset,
+            source: androidx.compose.ui.input.nestedscroll.NestedScrollSource,
+        ): Offset {
+            if (kotlin.math.abs(available.y) < kotlin.math.abs(available.x)) return Offset.Zero
+            travel = if ((travel < 0) == (available.y < 0)) travel + available.y else available.y
+            if (travel < -40f) StatusBar.hide() else if (travel > 40f) StatusBar.show()
+            return Offset.Zero
+        }
+    }
+}
+
+/** Starting to scroll, or tapping empty space, closes the keyboard. */
+@Composable
+fun Modifier.dismissKeyboard(): Modifier {
+    val focus = LocalFocusManager.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val connection = remember(focus) {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            override fun onPreScroll(
+                available: Offset,
+                source: androidx.compose.ui.input.nestedscroll.NestedScrollSource,
+            ): Offset {
+                if (available != Offset.Zero) {
+                    keyboard?.hide()
+                    focus.clearFocus()
+                }
+                return Offset.Zero
+            }
+        }
+    }
+    return this
+        .pointerInput(focus) {
+            detectTapGestures {
+                keyboard?.hide()
+                focus.clearFocus()
+            }
+        }
+        .nestedScroll(connection)
+}
+
 /** Kept for call sites; covers no longer fly on their own (the whole card grows instead, see [sharedCard]). */
 @Composable
 fun Modifier.sharedCover(@Suppress("UNUSED_PARAMETER") type: MediaType, @Suppress("UNUSED_PARAMETER") id: Long): Modifier = this
@@ -129,12 +243,18 @@ fun Modifier.sharedCover(@Suppress("UNUSED_PARAMETER") type: MediaType, @Suppres
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-fun Modifier.sharedCard(type: MediaType, id: Long, corner: Dp = Dimens.cardRadius): Modifier {
+fun Modifier.sharedCard(type: MediaType, id: Long, corner: Dp = Dimens.cardRadius): Modifier =
+    sharedContainer("card-${type.name}-$id", corner)
+
+/** Container transform between any two things that share [key] (e.g. the You card and the Profile page). */
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+fun Modifier.sharedContainer(key: String, corner: Dp = Dimens.cardRadius): Modifier {
     val shared = LocalSharedScope.current ?: return this
     val anim = LocalNavScope.current ?: return this
     return with(shared) {
-        this@sharedCard.sharedBounds(
-            rememberSharedContentState("card-${type.name}-$id"),
+        this@sharedContainer.sharedBounds(
+            rememberSharedContentState(key),
             animatedVisibilityScope = anim,
             enter = fadeIn(tween(Motion.MS)),
             exit = fadeOut(tween(Motion.EXIT)),
@@ -203,7 +323,7 @@ fun Modifier.glass(shape: Shape, blur: Boolean = false, selected: Boolean = fals
 
 /** Squishes a little while pressed and springs back. */
 @Composable
-fun Modifier.squish(interaction: MutableInteractionSource, amount: Float = 0.92f): Modifier {
+fun Modifier.squish(interaction: MutableInteractionSource, amount: Float = 0.94f): Modifier {
     val pressed by interaction.collectIsPressedAsState()
     val s by animateFloatAsState(if (pressed) amount else 1f, Motion.bouncy(), label = "squish")
     return graphicsLayer { scaleX = s; scaleY = s }
@@ -230,10 +350,11 @@ fun RoundIconButton(
     accent: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
+    val haptics = rememberHaptics()
     val c = MaterialTheme.colorScheme
     val tint = when {
         !enabled -> c.outline
-        accent -> c.primary
+        accent -> c.onPrimaryContainer
         else -> c.onSurface
     }
     Box(
@@ -241,10 +362,80 @@ fun RoundIconButton(
             .size(Dimens.icon)
             .squish(interaction, 0.86f)
             .glass(CircleShape)
-            .clickable(interaction, LocalIndication.current, enabled = enabled, role = Role.Button, onClick = onClick),
+            .clickable(interaction, LocalIndication.current, enabled = enabled, role = Role.Button) {
+                haptics.tap()
+                onClick()
+            },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = description, tint = tint, modifier = Modifier.size(20.dp))
+        Icon(icon, contentDescription = description, tint = tint, modifier = Modifier.size(Dimens.glyph))
+    }
+}
+
+/** Hand-drawn thin glyphs, so plus, minus and check match the app's light line weight. */
+enum class Glyph { Plus, Minus, Check }
+
+@Composable
+fun GlyphIcon(glyph: Glyph, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurface) {
+    Canvas(modifier.size(Dimens.glyph)) {
+        val s = size.minDimension
+        val w = 1.75.dp.toPx()
+        val r = s * 0.34f
+        when (glyph) {
+            Glyph.Plus -> {
+                drawLine(color, Offset(center.x - r, center.y), Offset(center.x + r, center.y), w, StrokeCap.Round)
+                drawLine(color, Offset(center.x, center.y - r), Offset(center.x, center.y + r), w, StrokeCap.Round)
+            }
+            Glyph.Minus -> drawLine(color, Offset(center.x - r, center.y), Offset(center.x + r, center.y), w, StrokeCap.Round)
+            Glyph.Check -> drawPath(
+                Path().apply {
+                    moveTo(center.x - s * 0.30f, center.y + s * 0.02f)
+                    lineTo(center.x - s * 0.08f, center.y + s * 0.24f)
+                    lineTo(center.x + s * 0.32f, center.y - s * 0.20f)
+                },
+                color, style = Stroke(w * 1.1f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+            )
+        }
+    }
+}
+
+/** Round glass button with a thin hand-drawn glyph (− in steppers, etc.). */
+@Composable
+fun GlyphButton(glyph: Glyph, description: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    val interaction = remember { MutableInteractionSource() }
+    val haptics = rememberHaptics()
+    Box(
+        modifier.size(Dimens.icon).squish(interaction, 0.86f).glass(CircleShape)
+            .semantics { contentDescription = description }
+            .clickable(interaction, LocalIndication.current, enabled = enabled, role = Role.Button) {
+                haptics.tick()
+                onClick()
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        GlyphIcon(glyph, color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline)
+    }
+}
+
+/** Glass spinner for pull to refresh: a lavender arc that turns inside a small glass circle. */
+@Composable
+fun GlassSpinner(progress: Float, spinning: Boolean, modifier: Modifier = Modifier) {
+    val t = rememberInfiniteTransition(label = "spin")
+    val turn by t.animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "turn")
+    val arc = MaterialTheme.colorScheme.onPrimaryContainer
+    Box(
+        modifier.size(Dimens.icon).graphicsLayer {
+            val s = if (spinning) 1f else progress.coerceIn(0f, 1f)
+            scaleX = s; scaleY = s; alpha = s
+        }.glass(CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(20.dp)) {
+            val w = 2.dp.toPx()
+            val sweep = if (spinning) 270f else 300f * progress.coerceIn(0f, 1f)
+            val start = if (spinning) turn else -90f
+            drawArc(arc, start, sweep, false, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), style = Stroke(w, cap = StrokeCap.Round))
+        }
     }
 }
 
@@ -263,8 +454,10 @@ fun PlusButton(
     completes: Boolean = false,
     done: Boolean = false,
     size: Dp = Dimens.icon,
+    liquid: Boolean = true,
 ) {
-    val haptic = LocalHapticFeedback.current
+    val haptics = rememberHaptics()
+    var lastTap by remember { mutableLongStateOf(0L) }
     val scope = rememberCoroutineScope()
     val interaction = remember { MutableInteractionSource() }
     val level by animateFloatAsState(if (done) 1f else fraction.coerceIn(0f, 1f), Motion.soft(), label = "level")
@@ -300,7 +493,7 @@ fun PlusButton(
             .squish(interaction, 0.84f)
             .glass(CircleShape, selected = done)
             .drawBehind {
-                if (level > 0.001f) {
+                if (liquid && level > 0.001f) {
                     val w = this.size.width
                     val h = this.size.height
                     val y = h * (1f - level)
@@ -320,7 +513,11 @@ fun PlusButton(
                 }
             }
             .clickable(interaction, LocalIndication.current, enabled = enabled && !done, role = Role.Button) {
-                haptic.performHapticFeedback(if (completes) HapticFeedbackType.LongPress else HapticFeedbackType.TextHandleMove)
+                // Quick double taps count once, so a shaky tap can't add two episodes.
+                val now = SystemClock.uptimeMillis()
+                if (now - lastTap < 350) return@clickable
+                lastTap = now
+                if (completes) haptics.heavy() else haptics.confirm()
                 onClick()
                 scope.launch {
                     wave.snapTo(1f)
@@ -355,12 +552,12 @@ fun PlusButton(
 @Composable
 fun BookmarkButton(added: Boolean, description: String, onAdd: () -> Unit, modifier: Modifier = Modifier) {
     val interaction = remember { MutableInteractionSource() }
-    val haptic = LocalHapticFeedback.current
+    val haptics = rememberHaptics()
     val c = MaterialTheme.colorScheme
     Box(
         modifier.size(36.dp).squish(interaction, 0.84f).glass(CircleShape, selected = added)
             .clickable(interaction, LocalIndication.current, enabled = !added, role = Role.Button) {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                haptics.confirm()
                 onAdd()
             },
         contentAlignment = Alignment.Center,
@@ -374,19 +571,25 @@ fun BookmarkButton(added: Boolean, description: String, onAdd: () -> Unit, modif
             label = "bookmark",
         ) { a ->
             Icon(
-                if (a) Icons.Filled.Check else Icons.Outlined.BookmarkAdd,
+                if (a) Icons.Rounded.Check else Icons.Outlined.BookmarkAdd,
                 contentDescription = if (a) "In your list" else description,
                 tint = if (a) c.onPrimaryContainer else c.onSurface,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(Dimens.glyph),
             )
         }
     }
 }
 
-/** A number that rolls up from zero the first time it shows, and rolls to each new value. */
+private val countedOnce = mutableSetOf<String>()
+
+/**
+ * A number that rolls up from zero the first time it shows, and rolls to each new value.
+ * With a [key] it counts up only once per app run; scrolling back to it just shows the number.
+ */
 @Composable
-fun AnimatedCount(value: Float, format: (Float) -> String, style: TextStyle, modifier: Modifier = Modifier) {
-    val a = remember { Animatable(0f) }
+fun AnimatedCount(value: Float, format: (Float) -> String, style: TextStyle, modifier: Modifier = Modifier, key: String? = null) {
+    val play = remember { key == null || countedOnce.add(key) }
+    val a = remember { Animatable(if (play) 0f else value) }
     LaunchedEffect(value) { a.animateTo(value, tween(900, easing = Motion.easing)) }
     Text(format(a.value), style = style, modifier = modifier)
 }
@@ -451,10 +654,14 @@ fun ProgressBar(fraction: Float, modifier: Modifier = Modifier) {
 fun Chip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
+    val haptics = rememberHaptics()
     val fg by animateColorAsState(if (selected) c.onPrimaryContainer else c.onSurfaceVariant, Motion.spec(), label = "fg")
     Box(
         modifier.height(Dimens.control).squish(interaction).glass(RoundedCornerShape(50), selected = selected)
-            .clickable(interaction, LocalIndication.current, role = Role.Tab, onClick = onClick)
+            .clickable(interaction, LocalIndication.current, role = Role.Tab) {
+                if (!selected) haptics.tick()
+                onClick()
+            }
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) { Text(text, style = MaterialTheme.typography.labelMedium, color = fg, maxLines = 1) }
@@ -476,6 +683,7 @@ fun LiquidPillRow(
     framed: Boolean = false,
 ) {
     val c = MaterialTheme.colorScheme
+    val haptics = rememberHaptics()
     val density = LocalDensity.current
     val bounds = remember(options) { mutableStateListOf<Pair<Float, Float>>().apply { repeat(options.size) { add(0f to 0f) } } }
     val target = bounds.getOrNull(selected) ?: (0f to 0f)
@@ -517,7 +725,10 @@ fun LiquidPillRow(
                         .onPlaced { bounds[i] = it.positionInParent().x to it.size.width.toFloat() }
                         .squish(interaction)
                         .then(if (framed) Modifier.clip(RoundedCornerShape(50)) else Modifier.glass(RoundedCornerShape(50)))
-                        .clickable(interaction, indication = null, role = Role.Tab) { onSelect(i) }
+                        .clickable(interaction, indication = null, role = Role.Tab) {
+                            if (i != selected) haptics.tick()
+                            onSelect(i)
+                        }
                         .padding(horizontal = 14.dp),
                     contentAlignment = Alignment.Center,
                 ) { Text(label, style = MaterialTheme.typography.labelMedium, color = fg, maxLines = 1) }
@@ -555,26 +766,29 @@ fun statusStyle(status: String): Pair<String, Color> {
 /** Anime | Manga glass switch; a liquid pill slides to the chosen side. */
 @Composable
 fun TypeToggle(selected: MediaType, onSelect: (MediaType) -> Unit, modifier: Modifier = Modifier) {
-    val haptic = LocalHapticFeedback.current
     LiquidPillRow(
         MediaType.entries.map { it.name },
         MediaType.entries.indexOf(selected),
-        onSelect = {
-            if (MediaType.entries[it] != selected) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            onSelect(MediaType.entries[it])
-        },
+        onSelect = { onSelect(MediaType.entries[it]) },
         modifier = modifier,
         scrollable = false,
         framed = true,
         height = 30.dp,
     )
 }
-/** Header area: sits on the page glow, clear of the status bar and camera cut-out. */
+/**
+ * Header area: sits on the page glow, clear of the status bar and camera cut-out. Keeps the same gap when
+ * the status bar hides, so nothing jumps.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HeaderBand(content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier.fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
+            .windowInsetsPadding(
+                WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.displayCutout)
+                    .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+            ),
         content = content,
     )
 }
@@ -679,7 +893,7 @@ fun <T> HorizontalPicker(
 fun ScreenHeader(
     title: String,
     onBack: (() -> Unit)? = null,
-    backIcon: ImageVector = Icons.AutoMirrored.Filled.ArrowBack,
+    backIcon: ImageVector = Icons.AutoMirrored.Rounded.ArrowBack,
     actions: @Composable RowScope.() -> Unit = {},
     below: @Composable ColumnScope.() -> Unit = {},
 ) {
@@ -830,10 +1044,12 @@ fun SearchField(
         singleLine = true,
         shape = RoundedCornerShape(50),
         textStyle = MaterialTheme.typography.bodyLarge,
-        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(Dimens.glyph)) },
         trailingIcon = {
             if (value.isNotEmpty()) {
-                IconButton(onClick = { onValueChange("") }) { Icon(Icons.Filled.Close, contentDescription = "Clear") }
+                IconButton(onClick = { onValueChange("") }) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Clear", modifier = Modifier.size(Dimens.glyph))
+                }
             }
         },
         placeholder = { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge) },
@@ -863,6 +1079,7 @@ fun PillButton(
     val shape = RoundedCornerShape(50)
     val c = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
+    val haptics = rememberHaptics()
     val fg = when {
         !enabled -> c.outline
         accent -> c.onPrimaryContainer
@@ -872,13 +1089,16 @@ fun PillButton(
         modifier.heightIn(min = Dimens.button).squish(interaction, 0.95f)
             .glass(shape, selected = accent && enabled)
             .then(if (filled && !accent) Modifier.background(c.onSurface.copy(alpha = 0.06f)) else Modifier)
-            .clickable(interaction, LocalIndication.current, enabled = enabled, role = Role.Button, onClick = onClick)
+            .clickable(interaction, LocalIndication.current, enabled = enabled, role = Role.Button) {
+                haptics.tap()
+                onClick()
+            }
             .padding(horizontal = 20.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(20.dp))
+            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(Dimens.glyph))
             Spacer(Modifier.width(Dimens.gapS))
         }
         Text(text, style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1)

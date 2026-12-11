@@ -1,8 +1,25 @@
 package com.anymex.app.ui.screens
 
+import com.anymex.app.UndoEvent
+import com.anymex.app.ui.rememberHaptics
+import com.anymex.app.ui.dismissKeyboard
+import com.anymex.app.ui.GlassSpinner
+import com.anymex.app.ui.GlyphButton
+import com.anymex.app.ui.Glyph
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+
 import com.anymex.app.ui.LiquidPillRow
 import com.anymex.app.ui.sharedCard
-import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.rounded.CloudOff
 
 import com.anymex.app.ui.Chip
 import com.anymex.app.ui.PlusButton
@@ -51,13 +68,13 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -120,8 +137,8 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.automirrored.filled.*
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.automirrored.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -152,10 +169,10 @@ private fun List<EntryEntity>.sortedBy(sort: SortBy): List<EntryEntity> = when (
 private fun agoLabel(then: Long, now: Long): String {
     val mins = (now - then) / 60_000
     return when {
-        mins < 1 -> "synced just now"
-        mins < 60 -> "synced ${mins}m ago"
-        mins < 24 * 60 -> "synced ${mins / 60}h ago"
-        else -> "synced ${mins / (24 * 60)}d ago"
+        mins < 1 -> "Synced just now"
+        mins < 60 -> "Synced ${mins}m ago"
+        mins < 24 * 60 -> "Synced ${mins / 60}h ago"
+        else -> "Synced ${mins / (24 * 60)}d ago"
     }
 }
 
@@ -174,8 +191,17 @@ fun LibraryScreen(
 
     val pager = rememberPagerState { ListFilter.entries.size }
     val scope = rememberCoroutineScope()
-    val haptic = LocalHapticFeedback.current
+    val haptics = rememberHaptics()
     val guest by app.authStore.isGuest.collectAsStateWithLifecycle(false)
+    fun statusName(status: String) = ListFilter.entries.firstOrNull { it.malStatus(current) == status }?.label(current) ?: status
+    // Inside Library a sideways swipe only changes status; leftover swipe never spills into the next tab.
+    val keepSwipe = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) = Offset(available.x, 0f)
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity) = Velocity(available.x, 0f)
+        }
+    }
+    val pull = rememberPullToRefreshState()
     LaunchedEffect(Unit) {
         app.libraryFilter.collect { f ->
             if (f != null) {
@@ -212,6 +238,9 @@ fun LibraryScreen(
             onSave = { status, progress, score ->
                 library.save(current, e.malId, status, progress, score)
                 quick = null
+                if (status != e.status) {
+                    app.undo.tryEmit(UndoEvent("Moved to ${statusName(status)}") { library.save(current, e.malId, e.status, e.progress, e.score) })
+                }
             },
             onFullEdit = {
                 quick = null
@@ -230,12 +259,12 @@ fun LibraryScreen(
             ) {
                 TypeToggle(current, onSelect = { app.currentType.value = it })
                 Spacer(Modifier.weight(1f))
-                RoundIconButton(if (searching) Icons.Filled.Close else Icons.Filled.Search, "Search your list", {
+                RoundIconButton(if (searching) Icons.Rounded.Close else Icons.Rounded.Search, "Search your list", {
                     searching = !searching
                     if (!searching) query = ""
                 })
                 Box {
-                    RoundIconButton(Icons.AutoMirrored.Filled.Sort, "Sort and filter", { sortMenu = true })
+                    RoundIconButton(Icons.AutoMirrored.Rounded.Sort, "Sort and filter", { sortMenu = true })
                     DropdownMenu(
                         expanded = sortMenu,
                         onDismissRequest = { sortMenu = false },
@@ -246,14 +275,14 @@ fun LibraryScreen(
                             DropdownMenuItem(
                                 text = { Text(s.label) },
                                 onClick = { sort = s; sortMenu = false },
-                                trailingIcon = { if (s == sort) Icon(Icons.Filled.Check, null) },
+                                trailingIcon = { if (s == sort) Icon(Icons.Rounded.Check, null) },
                             )
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         DropdownMenuItem(
                             text = { Text(if (current == MediaType.Anime) "Airing only" else "Publishing only") },
                             onClick = { airingOnly = !airingOnly; sortMenu = false },
-                            trailingIcon = { if (airingOnly) Icon(Icons.Filled.Check, null) },
+                            trailingIcon = { if (airingOnly) Icon(Icons.Rounded.Check, null) },
                         )
                     }
                 }
@@ -275,10 +304,30 @@ fun LibraryScreen(
             Notice(error.orEmpty())
         }
         val shownType = current
-        HorizontalPager(state = pager, beyondViewportPageCount = 1, modifier = Modifier.fillMaxSize()) { page ->
+        HorizontalPager(
+            state = pager,
+            beyondViewportPageCount = 1,
+            modifier = Modifier.fillMaxSize().nestedScroll(keepSwipe).dismissKeyboard(),
+        ) { page ->
             val filter = ListFilter.entries[page]
             val entries by remember(shownType, filter) { library.entriesState(shownType, filter) }.collectAsStateWithLifecycle()
-            PullToRefreshBox(isRefreshing = syncing, onRefresh = { library.sync() }, modifier = Modifier.fillMaxSize()) {
+            PullToRefreshBox(
+                isRefreshing = syncing,
+                onRefresh = {
+                    haptics.confirm()
+                    library.sync()
+                },
+                state = pull,
+                modifier = Modifier.fillMaxSize(),
+                indicator = {
+                    GlassSpinner(
+                        pull.distanceFraction, syncing,
+                        Modifier.align(Alignment.TopCenter).graphicsLayer {
+                            translationY = (if (syncing) 1f else pull.distanceFraction.coerceAtMost(1.3f)) * 56.dp.toPx() - 40.dp.toPx()
+                        },
+                    )
+                },
+            ) {
                 val raw = entries
                 val stg = rememberStagger(raw == null)
                 val list = raw?.let { l ->
@@ -288,13 +337,15 @@ fun LibraryScreen(
                 when {
                     raw == null || list == null || (raw.isEmpty() && !hasSynced) -> LazyColumn(Modifier.fillMaxSize()) { item { SkeletonRows() } }
                     raw.isEmpty() -> EmptyState(filter.label(shownType), onSearch)
-                    else -> LazyColumn(
+                    // One column on a phone; two side by side when there's room (landscape, tablets).
+                    else -> LazyVerticalGrid(
+                        GridCells.Adaptive(400.dp),
                         Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(bottom = LocalBarPadding.current + Dimens.gapM),
                         verticalArrangement = Arrangement.spacedBy(Dimens.gapM),
                     ) {
-                        item {
-                            val count = "${list.size} ${if (list.size == 1) "entry" else "entries"}"
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            val count = "${list.size} ${if (list.size == 1) "Entry" else "Entries"}"
                             Text(
                                 listOfNotNull(count, lastSynced?.let { agoLabel(it, now) }).joinToString(" · "),
                                 style = MaterialTheme.typography.labelMedium,
@@ -304,7 +355,7 @@ fun LibraryScreen(
                             )
                         }
                         if (list.isEmpty()) {
-                            item {
+                            item(span = { GridItemSpan(maxLineSpan) }) {
                                 Text(
                                     "No matches",
                                     style = MaterialTheme.typography.bodyMedium,
@@ -320,10 +371,21 @@ fun LibraryScreen(
                                 type = shownType,
                                 onOpen = { onOpen(shownType, e.malId) },
                                 onLongPress = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    haptics.heavy()
                                     quick = e
                                 },
-                                onPlus = { scope.launch { library.increment(shownType, e.malId) } },
+                                onPlus = {
+                                    scope.launch {
+                                        val n = library.increment(shownType, e.malId)
+                                        if (n != null && n.status != e.status) {
+                                            app.undo.tryEmit(
+                                                UndoEvent("Moved to ${statusName(n.status)}") {
+                                                    library.save(shownType, e.malId, e.status, e.progress, e.score)
+                                                },
+                                            )
+                                        }
+                                    }
+                                },
                                 unsynced = e.pendingSync && !guest,
                                 modifier = Modifier.animateItem().stagger(stg, i),
                             )
@@ -357,7 +419,7 @@ private fun EmptyState(tab: String, onSearch: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(Icons.Filled.VideoLibrary, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(48.dp))
+                Icon(Icons.Rounded.VideoLibrary, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(48.dp))
                 Text("Nothing in $tab yet", style = MaterialTheme.typography.titleLarge)
                 Text(
                     "Find something to add in Discover.",
@@ -419,13 +481,13 @@ private fun EntryRow(
                 Spacer(Modifier.weight(1f))
                 if (unsynced) {
                     Icon(
-                        Icons.Filled.CloudOff, contentDescription = "Waiting to sync",
+                        Icons.Rounded.CloudOff, contentDescription = "Waiting to sync",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp).padding(end = 2.dp),
                     )
                     Spacer(Modifier.width(6.dp))
                 }
                 if (e.score > 0) {
-                    Icon(Icons.Filled.Star, contentDescription = "Score", tint = Color(0xFFFFC857), modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.Star, contentDescription = "Score", tint = Color(0xFFFFC857), modifier = Modifier.size(Dimens.glyph))
                     Text(" ${e.score}", style = MaterialTheme.typography.labelLarge)
                 }
             }
@@ -438,6 +500,8 @@ private fun EntryRow(
             enabled = !done,
             completes = e.total > 0 && e.progress + 1 >= e.total,
             done = done,
+            // The bar under the title already shows how far along you are.
+            liquid = false,
         )
     }
 }
@@ -467,7 +531,7 @@ private fun QuickSheet(
             Row(Modifier.fillMaxWidth().padding(top = Dimens.gapL), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (type == MediaType.Anime) "Episode" else "Chapter", style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                RoundIconButton(Icons.Filled.Remove, "One less", { progress = (progress - 1).coerceAtLeast(0) }, enabled = progress > 0)
+                GlyphButton(Glyph.Minus, "One less", { progress = (progress - 1).coerceAtLeast(0) }, enabled = progress > 0)
                 Text(
                     "$progress / ${if (e.total > 0) e.total else "?"}",
                     style = MaterialTheme.typography.titleMedium,
@@ -488,14 +552,10 @@ private fun QuickSheet(
             }
 
             SectionHeader("Status", inset = false)
-            val statusHaptic = LocalHapticFeedback.current
             LiquidPillRow(
                 ListFilter.entries.map { it.label(type) },
                 ListFilter.entries.indexOfFirst { it.malStatus(type) == status }.coerceAtLeast(0),
-                onSelect = {
-                    statusHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    status = ListFilter.entries[it].malStatus(type)
-                },
+                onSelect = { status = ListFilter.entries[it].malStatus(type) },
             )
 
             SectionHeader("Score", inset = false)

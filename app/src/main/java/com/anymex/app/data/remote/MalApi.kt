@@ -92,7 +92,7 @@ data class Node(
     /** "TV · 2017 fall", "Manga · 2019" */
     fun meta(): String {
         val kind = mediaType?.let(::prettyType)
-        val season = startSeason?.let { listOfNotNull(it.year?.toString(), it.season).joinToString(" ") }
+        val season = startSeason?.let { listOfNotNull(it.season?.replaceFirstChar { c -> c.uppercase() }, it.year?.toString()).joinToString(" ") }
             ?.takeIf { it.isNotBlank() }
             ?: startDate?.take(4)
         return listOfNotNull(kind, season).joinToString(" · ")

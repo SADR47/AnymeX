@@ -29,6 +29,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         preferMaxRefreshRate()
+        com.anymex.app.ui.StatusBar.attach(window, window.decorView)
         if (savedInstanceState == null) handleAuthRedirect(intent)
         setContent {
             val mode by app.settings.theme.collectAsStateWithLifecycle(initialValue = ThemeMode.Dark)

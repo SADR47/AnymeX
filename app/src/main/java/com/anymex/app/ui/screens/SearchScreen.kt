@@ -1,5 +1,10 @@
 package com.anymex.app.ui.screens
 
+import com.anymex.app.ui.TypeToggle
+import com.anymex.app.ui.dismissKeyboard
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+
 import com.anymex.app.data.Shelf
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -42,11 +47,11 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -92,8 +97,8 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.automirrored.filled.*
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.automirrored.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -160,10 +165,15 @@ fun SearchScreen(app: AnymeXApp, onOpen: (MediaType, Long) -> Unit) {
     val noun = if (type == MediaType.Anime) "anime" else "manga"
     val add: (Node) -> Unit = { library.add(type, it) }
 
+    // Searching = the field is in use. Suggestions step aside and an Anime | Manga switch shows instead.
+    val searching = focused || query.isNotBlank()
     Column(Modifier.fillMaxSize()) {
         HeaderBand {
             Spacer(Modifier.height(Dimens.gapS))
             SearchField(query, { query = it }, "Search $noun, in English or Japanese", onFocusChange = { focused = it })
+            AnimatedVisibility(searching, enter = expandVertically(Motion.spec()) + fadeIn(), exit = shrinkVertically(Motion.spec()) + fadeOut()) {
+                TypeToggle(type, { app.currentType.value = it }, Modifier.padding(start = Dimens.screen, bottom = Dimens.gapM))
+            }
         }
         AnimatedVisibility(state is SearchState.Loading, enter = fadeIn(), exit = fadeOut()) {
             LinearProgressIndicator(
@@ -176,10 +186,10 @@ fun SearchScreen(app: AnymeXApp, onOpen: (MediaType, Long) -> Unit) {
             targetState = state,
             animationSpec = Motion.spec(Motion.EXIT),
             label = "search",
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().dismissKeyboard(),
         ) { s ->
             when (s) {
-                SearchState.Idle -> if (focused && query.isBlank() && recent.isNotEmpty()) Recent(
+                SearchState.Idle -> if (searching) Recent(
                     recent = recent,
                     onRecent = { query = it },
                     onClear = { scope.launch { app.settings.clearRecentSearches(type) } },
@@ -208,6 +218,15 @@ fun SearchScreen(app: AnymeXApp, onOpen: (MediaType, Long) -> Unit) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Recent(recent: List<String>, onRecent: (String) -> Unit, onClear: () -> Unit) {
+    if (recent.isEmpty()) {
+        Text(
+            "Type a title to search MyAnimeList.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxSize().padding(horizontal = Dimens.screen, vertical = Dimens.gapL),
+        )
+        return
+    }
     Column(Modifier.fillMaxSize()) {
         SectionHeader("Recent", action = "Clear", onAction = onClear)
         FlowRow(
@@ -220,7 +239,7 @@ private fun Recent(recent: List<String>, onRecent: (String) -> Unit, onClear: ()
                     Modifier.height(Dimens.control).glass(RoundedCornerShape(50)).clickable { onRecent(q) }.padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Filled.History, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.History, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(Dimens.glyph))
                     Text("  $q", style = MaterialTheme.typography.labelMedium)
                 }
             }
@@ -381,7 +400,7 @@ private fun ResultList(
                 Cover(n.cover, Modifier.width(Dimens.coverWidth).fillMaxHeight())
                 Column(Modifier.weight(1f).fillMaxHeight().padding(start = Dimens.gapM, top = 2.dp, bottom = 2.dp)) {
                     Text(n.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    val facts = listOfNotNull(n.meta().takeIf { it.isNotBlank() }, if (total > 0) "$total ${type.unit()}" else null)
+                    val facts = listOfNotNull(n.meta().takeIf { it.isNotBlank() }, if (total > 0) "$total ${if (type == MediaType.Anime) "Episodes" else "Chapters"}" else null)
                     Text(
                         facts.joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall,
