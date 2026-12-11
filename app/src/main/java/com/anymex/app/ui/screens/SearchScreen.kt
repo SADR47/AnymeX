@@ -127,6 +127,7 @@ import com.anymex.app.ui.ScreenHeader
 import com.anymex.app.ui.SearchField
 import com.anymex.app.ui.SectionHeader
 import com.anymex.app.ui.card
+import com.anymex.app.ui.pill
 
 private sealed interface SearchState {
     data object Idle : SearchState
@@ -178,44 +179,16 @@ fun SearchScreen(app: AnymeXApp, onOpen: (MediaType, Long) -> Unit) {
 
     // Searching = the field is in use. Suggestions step aside and an Anime | Manga switch shows instead.
     val searching = focused || query.isNotBlank()
-    // The search bar scrolls away with the page and slides back as soon as you scroll up.
-    // The space under the (hidden) status bar stays, so content never moves above where it starts.
-    var barHeight by remember { mutableIntStateOf(0) }
-    var barOffset by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(searching) { if (searching) barOffset = 0f }
     // Back while searching clears the search instead of leaving the app.
     val focusManager = LocalFocusManager.current
     BackHandler(enabled = searching) {
         query = ""
         focusManager.clearFocus()
     }
-    val collapse = remember {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (available.y >= 0f) return Offset.Zero
-                val next = (barOffset + available.y).coerceIn(-barHeight.toFloat(), 0f)
-                val used = next - barOffset
-                barOffset = next
-                return Offset(0f, used)
-            }
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (consumed.y + available.y <= 0f) return Offset.Zero
-                val next = (barOffset + consumed.y + available.y).coerceIn(-barHeight.toFloat(), 0f)
-                barOffset = next
-                return Offset.Zero
-            }
-        }
-    }
-    Column(Modifier.fillMaxSize().nestedScroll(collapse)) {
+    // The search bar stays pinned at the top; only the shelves under it scroll.
+    Column(Modifier.fillMaxSize()) {
         TopInset()
-        Column(
-            Modifier.clipToBounds().layout { m, c ->
-                val p = m.measure(c)
-                barHeight = p.height
-                val shown = (p.height + barOffset).toInt().coerceIn(0, p.height)
-                layout(p.width, shown) { p.place(0, barOffset.toInt()) }
-            },
-        ) {
+        Column {
             Spacer(Modifier.height(Dimens.gapS))
             SearchField(query, { query = it }, "Search $noun, in English or Japanese", onFocusChange = { focused = it })
             AnimatedVisibility(searching, enter = expandVertically(Motion.spec()) + fadeIn(), exit = shrinkVertically(Motion.spec()) + fadeOut()) {
@@ -283,7 +256,7 @@ private fun Recent(recent: List<String>, onRecent: (String) -> Unit, onClear: ()
         ) {
             recent.forEach { q ->
                 Row(
-                    Modifier.height(Dimens.control).glass(RoundedCornerShape(50)).clickable { onRecent(q) }.padding(horizontal = 14.dp),
+                    Modifier.height(Dimens.control).pill().clickable { onRecent(q) }.padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(Icons.Rounded.History, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(Dimens.glyph))
@@ -303,6 +276,8 @@ private fun Discover(
     onOpen: (MediaType, Long) -> Unit,
     onSwitch: () -> Unit,
 ) {
+    var hiddenIds by remember(type) { mutableStateOf<Set<Long>?>(null) }
+    if (hiddenIds == null && inList.isNotEmpty()) hiddenIds = inList
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBarPadding.current + Dimens.section)) {
         if (shelves == null) {
             items(4) {
@@ -316,7 +291,11 @@ private fun Discover(
                 }
             }
         } else {
-            items(shelves, key = { it.title }) { s ->
+            // Discover is for new things: titles already in your list are left out. Ones you add while
+            // looking stay (with a check) until you come back, so the row doesn't jump under your finger.
+            val hidden = hiddenIds ?: emptySet()
+            val fresh = shelves.map { s -> s.copy(items = s.items.filter { it.id !in hidden }) }.filter { it.items.isNotEmpty() }
+            items(fresh, key = { it.title }) { s ->
                 Column {
                     SectionHeader(s.title)
                     PosterRow {

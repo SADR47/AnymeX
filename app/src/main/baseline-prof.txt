@@ -1,0 +1,13 @@
+# Startup profile: Android compiles these ahead of time when the app is installed (via profileinstaller),
+# so the first frames of every screen — and opening a title page — don't wait for the JIT.
+HSPLcom/anymex/app/**->**(**)**
+Lcom/anymex/app/**;
+HSPLandroidx/compose/runtime/**->**(**)**
+HSPLandroidx/compose/ui/**->**(**)**
+HSPLandroidx/compose/foundation/**->**(**)**
+HSPLandroidx/compose/animation/**->**(**)**
+HSPLandroidx/compose/material3/**->**(**)**
+HSPLandroidx/navigation/**->**(**)**
+HSPLcoil/**->**(**)**
+HSPLdev/chrisbanes/haze/**->**(**)**
+Landroidx/compose/**;

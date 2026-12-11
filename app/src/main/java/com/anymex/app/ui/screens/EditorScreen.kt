@@ -1,6 +1,7 @@
 package com.anymex.app.ui.screens
 
 import androidx.compose.ui.platform.LocalHapticFeedback
+import com.anymex.app.ui.pill
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 
 import com.anymex.app.ui.glass
@@ -213,7 +214,7 @@ private fun StatusButton(label: String, selected: Boolean, onClick: () -> Unit, 
         Motion.spec(200), label = "bg",
     )
     Box(
-        modifier.height(Dimens.button).glass(RoundedCornerShape(50), selected = selected)
+        modifier.height(Dimens.button).pill(selected)
             .clickable(role = Role.RadioButton) {
                 onClick()
             },

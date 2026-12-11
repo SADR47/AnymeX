@@ -254,7 +254,7 @@ fun Modifier.sharedContainer(key: String, corner: Dp = Dimens.cardRadius): Modif
 @Composable
 fun isDarkTheme(): Boolean = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
-/** Page background: the night base with a soft violet glow top-left and a warm one lower right. */
+/** Page background: the night base with a soft accent glow top-left and a warm one lower right. */
 @Composable
 fun Modifier.appBackground(): Modifier {
     val c = MaterialTheme.colorScheme
@@ -269,7 +269,7 @@ fun Modifier.appBackground(): Modifier {
 
 /**
  * Liquid glass: a see-through tint, a bright edge along the top that catches the light and fades lower down,
- * and a soft sheen. [selected] tints it violet with a lavender edge (the accent never paints solid).
+ * and a soft sheen. [selected] tints it with the accent and a lighter accent edge (the accent never paints solid).
  * With [blur], content behind it is frosted (Android 12+, plain tint before that).
  */
 @Composable
@@ -403,7 +403,7 @@ fun GlyphButton(glyph: Glyph, description: String, onClick: () -> Unit, modifier
     }
 }
 
-/** Glass spinner for pull to refresh: a lavender arc that turns inside a small glass circle. */
+/** Glass spinner for pull to refresh: an accent arc that turns inside a small glass circle. */
 @Composable
 fun GlassSpinner(progress: Float, spinning: Boolean, modifier: Modifier = Modifier) {
     val t = rememberInfiniteTransition(label = "spin")
@@ -426,7 +426,7 @@ fun GlassSpinner(progress: Float, spinning: Boolean, modifier: Modifier = Modifi
 }
 
 /**
- * The add-one button: a thin plus in a glass circle that fills with violet liquid from the bottom.
+ * The add-one button: a thin plus in a glass circle that fills with accent liquid from the bottom.
  * The level shows how far through the title you are; each tap raises it with a little wave.
  * [completes]: this tap finishes the show (strong haptic + burst). [done]: full, shows a check, can't be tapped.
  */
@@ -636,7 +636,7 @@ fun ProgressBar(fraction: Float, modifier: Modifier = Modifier) {
     }
 }
 
-/** Small glass pill; tinted violet when [selected]. */
+/** Small pill; tinted with the accent when [selected]. */
 @Composable
 fun Chip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = MaterialTheme.colorScheme
@@ -644,7 +644,7 @@ fun Chip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifie
     val haptics = rememberHaptics()
     val fg by animateColorAsState(if (selected) c.onPrimaryContainer else c.onSurfaceVariant, Motion.spec(), label = "fg")
     Box(
-        modifier.height(Dimens.control).squish(interaction).glass(RoundedCornerShape(50), selected = selected)
+        modifier.height(Dimens.control).squish(interaction).pill(selected)
             .clickable(interaction, LocalIndication.current, role = Role.Tab) {
                 if (!selected) haptics.tick()
                 onClick()
@@ -687,18 +687,21 @@ fun LiquidPillRow(
     val scroll = rememberScrollState()
     Box(
         modifier
-            .then(if (framed) Modifier.glass(RoundedCornerShape(50)).padding(3.dp) else Modifier)
+            .then(if (framed) Modifier.pillTrack().padding(3.dp) else Modifier)
             .then(if (scrollable) Modifier.horizontalScroll(scroll) else Modifier),
     ) {
         if (right > left) {
             Box(
                 Modifier.offset { IntOffset(left.toInt(), 0) }
                     .width(with(density) { (right - left).toDp() }).height(height)
-                    .glass(RoundedCornerShape(50), selected = true),
+                    .pill(selected = true),
             )
         }
         Row(
-            if (fill) Modifier.fillMaxWidth() else Modifier,
+            (if (fill) Modifier.fillMaxWidth() else Modifier).holdAndSlide(
+                afterLongPress = scrollable,
+                onSlide = { x -> val i = nearestIndex(bounds, x); if (i != selected) onSelect(i) },
+            ),
             horizontalArrangement = if (fill) Arrangement.SpaceEvenly else Arrangement.spacedBy(if (framed) 0.dp else Dimens.gapS),
         ) {
             options.forEachIndexed { i, label ->
@@ -711,7 +714,7 @@ fun LiquidPillRow(
                         .height(height)
                         .onPlaced { bounds[i] = it.positionInParent().x to it.size.width.toFloat() }
                         .squish(interaction)
-                        .then(if (framed) Modifier.clip(RoundedCornerShape(50)) else Modifier.glass(RoundedCornerShape(50)))
+                        .then(if (framed) Modifier.clip(RoundedCornerShape(50)) else Modifier.pill())
                         .clickable(interaction, indication = null, role = Role.Tab) {
                             if (i != selected) haptics.tick()
                             onSelect(i)
@@ -743,7 +746,7 @@ fun statusStyle(status: String): Pair<String, Color> {
         "reading" -> "Reading" to MaterialTheme.colorScheme.primary
         "completed" -> "Completed" to pick(0xFF6FDCA4, 0xFF1E8A57)
         "on_hold" -> "On hold" to pick(0xFFFFC857, 0xFF9A6A00)
-        "dropped" -> "Dropped" to pick(0xFFFF7A85, 0xFFC23445)
+        "dropped" -> "Dropped" to pick(0xFFA0A4B8, 0xFF6B7085)
         "plan_to_watch" -> "Plan to watch" to pick(0xFF7FC8FF, 0xFF1D6FB0)
         "plan_to_read" -> "Plan to read" to pick(0xFF7FC8FF, 0xFF1D6FB0)
         else -> status.replace('_', ' ').replaceFirstChar { it.uppercase() } to MaterialTheme.colorScheme.onSurfaceVariant
@@ -845,7 +848,7 @@ fun <T> HorizontalPicker(
 
     BoxWithConstraints(modifier.fillMaxWidth().height(56.dp)) {
         val side = (maxWidth - itemWidth) / 2
-        Box(Modifier.align(Alignment.Center).size(itemWidth - 6.dp, 44.dp).glass(RoundedCornerShape(50), selected = true))
+        Box(Modifier.align(Alignment.Center).size(itemWidth - 6.dp, 44.dp).pill(selected = true))
         LazyRow(
             state = state,
             flingBehavior = rememberSnapFlingBehavior(state),
@@ -1025,7 +1028,7 @@ fun SearchField(
         onValueChange = onValueChange,
         modifier = modifier.fillMaxWidth().padding(start = Dimens.screen, end = Dimens.screen, bottom = Dimens.gapM)
             .heightIn(min = 52.dp)
-            .glass(RoundedCornerShape(50))
+            .pill()
             .onFocusChanged { onFocusChange(it.isFocused) },
         singleLine = true,
         shape = RoundedCornerShape(50),
@@ -1051,7 +1054,7 @@ fun SearchField(
     )
 }
 
-/** The one button: a glass pill; [accent] tints it violet. 44dp tall. */
+/** The one button: a soft pill; [accent] tints it with the accent. 44dp tall. */
 @Composable
 fun PillButton(
     text: String,
@@ -1073,8 +1076,7 @@ fun PillButton(
     }
     Row(
         modifier.heightIn(min = Dimens.button).squish(interaction, 0.95f)
-            .glass(shape, selected = accent && enabled)
-            .then(if (filled && !accent) Modifier.background(c.onSurface.copy(alpha = 0.06f)) else Modifier)
+            .pill(selected = accent && enabled)
             .clickable(interaction, LocalIndication.current, enabled = enabled, role = Role.Button) {
                 haptics.tap()
                 onClick()
@@ -1103,4 +1105,95 @@ private const val ContainerTransform = false
 @Composable
 fun TopInset() {
     Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.displayCutout)))
+}
+
+/**
+ * The one pill look, for every pill in the app: a faint fill that sits in the glass instead of on top of it,
+ * a hairline edge and a soft sheen. [selected] tints it with the accent and gives it a gentle glow.
+ */
+@Composable
+fun Modifier.pill(selected: Boolean = false, shape: Shape = RoundedCornerShape(50)): Modifier {
+    val dark = isDarkTheme()
+    val c = MaterialTheme.colorScheme
+    val fill = when {
+        selected -> c.primary.copy(alpha = if (dark) 0.20f else 0.14f)
+        dark -> Color.White.copy(alpha = 0.06f)
+        else -> Color.Black.copy(alpha = 0.045f)
+    }
+    val edge = when {
+        selected -> c.primary.copy(alpha = if (dark) 0.32f else 0.26f)
+        dark -> Color.White.copy(alpha = 0.07f)
+        else -> Color.Black.copy(alpha = 0.06f)
+    }
+    val sheen = if (selected) c.onPrimaryContainer.copy(alpha = if (dark) 0.10f else 0.20f)
+    else Color.White.copy(alpha = if (dark) 0.035f else 0.30f)
+    return clip(shape).background(fill)
+        .drawBehind { drawRect(Brush.verticalGradient(listOf(sheen, Color.Transparent), endY = size.height * 0.6f)) }
+        .border(0.75.dp, edge, shape)
+}
+
+/** The groove a group of pills sits in (status bar, Anime | Manga): slightly darker than the page, no edge. */
+@Composable
+fun Modifier.pillTrack(shape: Shape = RoundedCornerShape(50)): Modifier {
+    val dark = isDarkTheme()
+    return clip(shape).background(if (dark) Color.White.copy(alpha = 0.045f) else Color.Black.copy(alpha = 0.04f))
+}
+
+/** Index of the item whose centre is closest to [x]; items are (left, width) pairs. */
+fun nearestIndex(bounds: List<Pair<Float, Float>>, x: Float): Int =
+    bounds.indices.minByOrNull { kotlin.math.abs(x - (bounds[it].first + bounds[it].second / 2f)) } ?: 0
+
+/**
+ * Hold and slide: press on a group of pills and drag along it; [onSlide] gets the finger's x as it moves,
+ * [onEnd] where it was let go. With [afterLongPress] (rows that also scroll sideways) it starts after a hold.
+ */
+@Composable
+fun Modifier.holdAndSlide(
+    afterLongPress: Boolean = false,
+    onSlide: (Float) -> Unit,
+    onEnd: (Float) -> Unit = {},
+    onCancel: () -> Unit = {},
+): Modifier {
+    val slide by rememberUpdatedState(onSlide)
+    val end by rememberUpdatedState(onEnd)
+    val cancel by rememberUpdatedState(onCancel)
+    return pointerInput(afterLongPress) {
+        var last = 0f
+        if (afterLongPress) {
+            androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress(
+                onDragStart = { last = it.x; slide(it.x) },
+                onDragEnd = { end(last) },
+                onDragCancel = { cancel() },
+            ) { change, _ -> last = change.position.x; slide(last) }
+        } else {
+            androidx.compose.foundation.gestures.detectHorizontalDragGestures(
+                onDragStart = { last = it.x; slide(it.x) },
+                onDragEnd = { end(last) },
+                onDragCancel = { cancel() },
+            ) { change, _ -> last = change.position.x; slide(last) }
+        }
+    }
+}
+
+/**
+ * A soft fade over the top edge (under the hidden status bar and camera), so content scrolling up melts away
+ * there instead of being cut off by the camera cut-out.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun TopFade(modifier: Modifier = Modifier) {
+    val bg = MaterialTheme.colorScheme.background
+    Box(
+        modifier.fillMaxWidth()
+            .windowInsetsTopHeight(WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.displayCutout))
+            .padding(bottom = 0.dp)
+            .drawBehind {
+                // Reaches a little below the inset so the fade feels gradual.
+                val h = size.height + 18.dp.toPx()
+                drawRect(
+                    Brush.verticalGradient(0f to bg, 0.55f to bg.copy(alpha = 0.85f), 1f to Color.Transparent, endY = h),
+                    size = Size(size.width, h),
+                )
+            },
+    )
 }

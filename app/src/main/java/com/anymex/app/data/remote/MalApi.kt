@@ -56,6 +56,20 @@ data class Broadcast(
 @Serializable
 data class Season(val year: Int? = null, val season: String? = null)
 
+/** A sequel, prequel, adaptation, ... of a title. */
+@Serializable
+data class Related(
+    val node: Node,
+    @SerialName("relation_type_formatted") val relation: String? = null,
+)
+
+@Serializable
+data class Recommendation(val node: Node, @SerialName("num_recommendations") val votes: Int = 0)
+
+/** Magazine a manga ran in. */
+@Serializable
+data class SerialRef(val node: Named = Named())
+
 @Serializable
 data class Node(
     val id: Long,
@@ -75,6 +89,18 @@ data class Node(
     val studios: List<Named> = emptyList(),
     val authors: List<AuthorRef> = emptyList(),
     val broadcast: Broadcast? = null,
+    @SerialName("end_date") val endDate: String? = null,
+    val source: String? = null,
+    /** Seconds per episode. */
+    @SerialName("average_episode_duration") val episodeSeconds: Int? = null,
+    val rating: String? = null,
+    val popularity: Int? = null,
+    @SerialName("num_list_users") val members: Int? = null,
+    @SerialName("num_volumes") val numVolumes: Int? = null,
+    val serialization: List<SerialRef> = emptyList(),
+    @SerialName("related_anime") val relatedAnime: List<Related> = emptyList(),
+    @SerialName("related_manga") val relatedManga: List<Related> = emptyList(),
+    val recommendations: List<Recommendation> = emptyList(),
 ) {
     /** "saturday 23:30" (JST), or "" when unknown. */
     val broadcastKey: String
@@ -114,7 +140,7 @@ data class Node(
     }
 }
 
-private fun prettyType(t: String): String? = when (t) {
+fun prettyType(t: String): String? = when (t) {
     "unknown", "" -> null
     "tv" -> "TV"
     "ova", "ona", "pv", "cm" -> t.uppercase()
@@ -180,25 +206,6 @@ class MalApi(
         return json.decodeFromString<SearchPage>(get(url.toString())).data.map { it.node }
     }
 
-    /** Titles for Mood: MAL's top, most popular and airing anime, with their genres. */
-    suspend fun moodPool(): List<Node> = coroutineScope {
-        listOf("all" to 500, "bypopularity" to 500, "airing" to 300).map { (kind, limit) ->
-            async {
-                val url = BASE.toHttpUrl().newBuilder()
-                    .addPathSegments("anime/ranking")
-                    .addQueryParameter("ranking_type", kind)
-                    .addQueryParameter("limit", "$limit")
-                    .addQueryParameter("fields", MOOD_FIELDS)
-                    .build()
-                runCatching { json.decodeFromString<SearchPage>(get(url.toString())).data.map { it.node } }.getOrDefault(emptyList())
-            }
-        }.awaitAll().flatten().distinctBy { it.id }
-    }
-
-    /** Reads the starter pool built into the app (several ranking pages in one JSON array). */
-    fun parsePool(text: String): List<Node> =
-        json.decodeFromString<List<SearchPage>>(text).flatMap { p -> p.data.map { it.node } }.distinctBy { it.id }
-
     /** This season's anime, most popular first. */
     suspend fun seasonal(year: Int, season: String, limit: Int = 20): List<Node> {
         val url = BASE.toHttpUrl().newBuilder()
@@ -251,8 +258,9 @@ class MalApi(
             .addPathSegment(id.toString())
             .addQueryParameter(
                 "fields",
-                "synopsis,mean,rank,alternative_titles,genres," +
-                    (if (type == MediaType.Anime) "studios," else "authors{first_name,last_name},") + type.nodeFields,
+                "synopsis,mean,rank,popularity,num_list_users,alternative_titles,genres,end_date,related_anime,related_manga,recommendations," +
+                    (if (type == MediaType.Anime) "studios,source,average_episode_duration,rating,start_date,"
+                    else "authors{first_name,last_name},num_volumes,serialization{name},") + type.nodeFields,
             )
             .build()
         return json.decodeFromString(get(url.toString()))
@@ -313,5 +321,3 @@ class MalApi(
         private const val BASE = "https://api.myanimelist.net/v2"
     }
 }
-
-private const val MOOD_FIELDS = "genres,mean,num_episodes,media_type,start_season"

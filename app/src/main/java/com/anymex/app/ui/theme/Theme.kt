@@ -17,15 +17,15 @@ import androidx.compose.ui.unit.sp
 import com.anymex.app.R
 import com.anymex.app.data.ThemeMode
 
-/** Quiet glass: tinted night base, one violet accent, cover art for the rest of the colour. */
-private val Violet = Color(0xFF8B7CFF)
-private val VioletDeep = Color(0xFF6A5AE0)
+/** Quiet glass: tinted night base, one Sakura pink accent, cover art for the rest of the colour. */
+private val Sakura = Color(0xFFFF8FB1)
+private val SakuraDeep = Color(0xFFC2416F)
 
 private val DarkColors = darkColorScheme(
-    primary = Violet,
-    onPrimary = Color(0xFF120F2E),
-    primaryContainer = Color(0xFF2A2552),
-    onPrimaryContainer = Color(0xFFD4CCFF),
+    primary = Sakura,
+    onPrimary = Color(0xFF2E0E19),
+    primaryContainer = Color(0xFF4A2233),
+    onPrimaryContainer = Color(0xFFFFC4D6),
     secondary = Color(0xFFC9CBD6),
     onSecondary = Color(0xFF0E1016),
     secondaryContainer = Color(0xFF232836),
@@ -49,7 +49,7 @@ private val DarkColors = darkColorScheme(
     outlineVariant = Color(0xFF242837),
     inverseSurface = Color(0xFFF2F3F7),
     inverseOnSurface = Color(0xFF0E1016),
-    inversePrimary = VioletDeep,
+    inversePrimary = SakuraDeep,
     error = Color(0xFFFF7A85),
     scrim = Color.Black,
 )
@@ -68,10 +68,10 @@ private val AmoledColors = DarkColors.copy(
 )
 
 private val LightColors = lightColorScheme(
-    primary = VioletDeep,
+    primary = SakuraDeep,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFE7E3FF),
-    onPrimaryContainer = Color(0xFF231B66),
+    primaryContainer = Color(0xFFFFE1EA),
+    onPrimaryContainer = Color(0xFF7A1E43),
     secondary = Color(0xFF4A4F61),
     onSecondary = Color.White,
     secondaryContainer = Color(0xFFE9E9F1),
@@ -93,7 +93,7 @@ private val LightColors = lightColorScheme(
     outlineVariant = Color(0xFFE1E2EA),
     inverseSurface = Color(0xFF12131A),
     inverseOnSurface = Color.White,
-    inversePrimary = Violet,
+    inversePrimary = Sakura,
     error = Color(0xFFD23B4A),
 )
 

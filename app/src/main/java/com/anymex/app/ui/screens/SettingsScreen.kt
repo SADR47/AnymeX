@@ -1,6 +1,7 @@
 package com.anymex.app.ui.screens
 
 import com.anymex.app.ui.contentWidth
+import com.anymex.app.ui.pill
 
 import android.content.Intent
 import android.net.Uri
@@ -167,7 +168,7 @@ fun SettingsScreen(app: AnymeXApp, onBack: () -> Unit) {
 
             Spacer(Modifier.height(Dimens.section))
             Row(
-                Modifier.fillMaxWidth().height(Dimens.button).glass(RoundedCornerShape(50))
+                Modifier.fillMaxWidth().height(Dimens.button).pill()
                     .clickable { confirm = if (guest) Confirm.ResetGuest else Confirm.Logout },
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,

@@ -121,10 +121,19 @@ import com.anymex.app.ui.ScreenHeader
 import com.anymex.app.ui.SearchField
 import com.anymex.app.ui.SectionHeader
 import com.anymex.app.ui.card
+import com.anymex.app.ui.pill
+import kotlinx.coroutines.flow.first
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, androidx.compose.animation.ExperimentalAnimationApi::class)
 @Composable
-fun DetailsScreen(app: AnymeXApp, type: MediaType, id: Long, onBack: () -> Unit, onEdit: () -> Unit) {
+fun DetailsScreen(
+    app: AnymeXApp,
+    type: MediaType,
+    id: Long,
+    onBack: () -> Unit,
+    onEdit: () -> Unit,
+    onOpen: (MediaType, Long) -> Unit = { _, _ -> },
+) {
     val library = app.library
     val scope = rememberCoroutineScope()
     val entry by remember(type, id) { library.entry(type, id) }.collectAsStateWithLifecycle(null)
@@ -153,11 +162,20 @@ fun DetailsScreen(app: AnymeXApp, type: MediaType, id: Long, onBack: () -> Unit,
         StatusBar.hide()
         onDispose { StatusBar.show() }
     }
-    // The heavy parts (blurred backdrop, genres, synopsis) fade in once the page has finished growing,
-    // so the opening animation stays smooth.
+    // The heavy parts (genres, info, related, synopsis) are only built once the page has finished opening,
+    // so no frame of the opening animation has to lay them out.
+    val navScope = com.anymex.app.ui.LocalNavScope.current
     var ready by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        delay(200)
+        val t = navScope?.transition
+        if (t != null) {
+            kotlinx.coroutines.withTimeoutOrNull(700) {
+                snapshotFlow { t.currentState == androidx.compose.animation.EnterExitState.Visible && !t.isRunning }
+                    .first { it }
+            }
+        } else {
+            delay(320)
+        }
         ready = true
     }
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -201,7 +219,7 @@ fun DetailsScreen(app: AnymeXApp, type: MediaType, id: Long, onBack: () -> Unit,
                 n?.genres.orEmpty().forEach { g ->
                     Text(
                         g.name, style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.glass(RoundedCornerShape(50))
+                        modifier = Modifier.pill()
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                     )
                 }
@@ -251,29 +269,28 @@ fun DetailsScreen(app: AnymeXApp, type: MediaType, id: Long, onBack: () -> Unit,
                             .filter { p -> p.isNotBlank() && !p.startsWith("[Written by") && !p.startsWith("(Source:") }
                     }
                     var open by remember { mutableStateOf(false) }
-                    Column(
-                        Modifier.animateContentSize(Motion.soft()).clip(RoundedCornerShape(12.dp))
-                            .clickable(enabled = paragraphs.size > 1) {
-                                haptics.tick()
-                                open = !open
-                            },
-                    ) {
+                    Text(
+                        if (open) paragraphs.joinToString("\n\n") else paragraphs.firstOrNull().orEmpty(),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                        modifier = Modifier.animateContentSize(Motion.soft()),
+                    )
+                    if (paragraphs.size > 1) {
+                        // Its own line under the text (not inside the growing block), so it is never clipped.
                         Text(
-                            if (open) paragraphs.joinToString("\n\n") else paragraphs.firstOrNull().orEmpty(),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                            if (open) "Show less" else "Read more",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(top = Dimens.gapS).clip(RoundedCornerShape(50))
+                                .clickable { open = !open }.padding(vertical = 6.dp),
                         )
-                        if (paragraphs.size > 1) {
-                            Text(
-                                if (open) "Show less" else "Read more",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(top = Dimens.gapS),
-                            )
-                        }
                     }
                 }
             }
+        }
+        if (ready && n != null) {
+            InfoCard(n, type)
+            RelatedRows(n, type, onOpen)
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
@@ -386,4 +403,150 @@ private fun ProgressCard(e: EntryEntity, type: MediaType, onPlus: () -> Unit, on
             size = 48.dp,
         )
     }
+}
+
+/** Everything else worth knowing about a title, as label and value rows in one card. */
+@Composable
+private fun InfoCard(n: Node, type: MediaType) {
+    val rows = remember(n, type) { infoRows(n, type) }
+    if (rows.isEmpty()) return
+    Column {
+        SectionHeader("Info", inset = false)
+        Column(
+            Modifier.fillMaxWidth().glass(RoundedCornerShape(Dimens.cardRadius))
+                .padding(horizontal = Dimens.gapL, vertical = 6.dp),
+        ) {
+            rows.forEachIndexed { i, (label, value) ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                    Text(
+                        label, style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(116.dp),
+                    )
+                    Text(value, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                }
+                if (i < rows.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+            }
+        }
+    }
+}
+
+/** Sequels, prequels and adaptations (anime and manga), then what fans recommend. */
+@Composable
+private fun RelatedRows(n: Node, type: MediaType, onOpen: (MediaType, Long) -> Unit) {
+    val related = remember(n) {
+        (n.relatedAnime.map { MediaType.Anime to it } + n.relatedManga.map { MediaType.Manga to it })
+            .distinctBy { (t, r) -> "${t.name}-${r.node.id}" }
+    }
+    if (related.isNotEmpty()) {
+        Column {
+            SectionHeader("Related", inset = false)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(Dimens.gapM)) {
+                items(related, key = { (t, r) -> "${t.name}-${r.node.id}" }) { (t, r) ->
+                    Poster(
+                        r.node.cover, r.node.title,
+                        listOfNotNull(r.relation, if (t != type) t.name else null).joinToString(" · ").ifBlank { null },
+                        onClick = { onOpen(t, r.node.id) },
+                    )
+                }
+            }
+        }
+    }
+    if (n.recommendations.isNotEmpty()) {
+        Column {
+            SectionHeader("Fans also like", inset = false)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(Dimens.gapM)) {
+                items(n.recommendations, key = { it.node.id }) { r ->
+                    Poster(r.node.cover, r.node.title, null, onClick = { onOpen(type, r.node.id) })
+                }
+            }
+        }
+    }
+}
+
+private fun String.cap() = replaceFirstChar { it.uppercase() }
+
+private fun infoRows(n: Node, type: MediaType): List<Pair<String, String>> = buildList {
+    val anime = type == MediaType.Anime
+    n.altTitles?.en?.takeIf { it.isNotBlank() && it != n.title }?.let { add("English" to it) }
+    n.altTitles?.ja?.takeIf { it.isNotBlank() }?.let { add("Japanese" to it) }
+    n.mediaType?.let { com.anymex.app.data.remote.prettyType(it) }?.let { add("Type" to it) }
+    if (anime) {
+        n.numEpisodes?.takeIf { it > 0 }?.let { add("Episodes" to "$it") }
+        n.episodeSeconds?.takeIf { it > 0 }?.let { s ->
+            val m = s / 60
+            add("Length" to if (m >= 60) "${m / 60} h ${m % 60} min per episode" else "$m min per episode")
+        }
+    } else {
+        n.numVolumes?.takeIf { it > 0 }?.let { add("Volumes" to "$it") }
+        n.numChapters?.takeIf { it > 0 }?.let { add("Chapters" to "$it") }
+    }
+    n.statusLabel()?.let { add("Status" to it) }
+    dateRange(n.startDate, n.endDate, n.airing)?.let { add((if (anime) "Aired" else "Published") to it) }
+    if (anime) {
+        n.startSeason?.let { s -> listOfNotNull(s.season?.cap(), s.year?.toString()).joinToString(" ") }
+            ?.takeIf { it.isNotBlank() }?.let { add("Season" to it) }
+        n.broadcast?.takeIf { !it.day.isNullOrBlank() && n.airing }?.let { b ->
+            add("Broadcast" to "${b.day!!.cap()}s" + (b.time?.let { " at $it (JST)" } ?: ""))
+        }
+        n.studios.map { it.name }.filter { it.isNotBlank() }.takeIf { it.isNotEmpty() }
+            ?.let { add((if (it.size > 1) "Studios" else "Studio") to it.joinToString(", ")) }
+        n.source?.takeIf { it.isNotBlank() && it != "unknown" }?.let { add("Source" to prettySource(it)) }
+        n.rating?.let(::prettyRating)?.let { add("Rating" to it) }
+    } else {
+        n.authors.map { listOfNotNull(it.node.firstName, it.node.lastName).filter { s -> s.isNotBlank() }.joinToString(" ") }
+            .filter { it.isNotBlank() }.takeIf { it.isNotEmpty() }
+            ?.let { add((if (it.size > 1) "Authors" else "Author") to it.joinToString(", ")) }
+        n.serialization.map { it.node.name }.filter { it.isNotBlank() }.takeIf { it.isNotEmpty() }
+            ?.let { add("Magazine" to it.joinToString(", ")) }
+    }
+    n.rank?.let { add("Rank" to "#$it") }
+    n.popularity?.let { add("Popularity" to "#$it") }
+    n.members?.takeIf { it > 0 }?.let { add("Members" to compact(it)) }
+}
+
+private val months = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+/** "2023-09-29" → "Sep 29, 2023"; "2023-09" → "Sep 2023"; "2023" stays. */
+private fun prettyDate(d: String?): String? {
+    if (d.isNullOrBlank()) return null
+    val p = d.split("-")
+    val year = p.getOrNull(0) ?: return null
+    val month = p.getOrNull(1)?.toIntOrNull()?.let { months.getOrNull(it - 1) }
+    val day = p.getOrNull(2)?.toIntOrNull()
+    return when {
+        month != null && day != null -> "$month $day, $year"
+        month != null -> "$month $year"
+        else -> year
+    }
+}
+
+private fun dateRange(start: String?, end: String?, ongoing: Boolean): String? {
+    val s = prettyDate(start) ?: return null
+    val e = prettyDate(end)
+    return when {
+        e == null && ongoing -> "Since $s"
+        e == null || e == s -> s
+        else -> "$s – $e"
+    }
+}
+
+private fun prettySource(s: String): String = when (s) {
+    "4_koma_manga" -> "4-koma manga"
+    else -> s.replace('_', ' ').cap()
+}
+
+private fun prettyRating(r: String): String? = when (r) {
+    "g" -> "G · All ages"
+    "pg" -> "PG · Children"
+    "pg_13" -> "PG-13 · Teens 13 and up"
+    "r" -> "R · 17 and up"
+    "r+" -> "R+ · Mild nudity"
+    "rx" -> "Rx · Adults only"
+    else -> null
+}
+
+private fun compact(n: Int): String = when {
+    n >= 1_000_000 -> String.format(Locale.US, "%.1fM", n / 1_000_000.0)
+    n >= 1_000 -> String.format(Locale.US, "%.1fK", n / 1_000.0)
+    else -> "$n"
 }

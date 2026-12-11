@@ -43,11 +43,6 @@ class AnymeXApp : Application() {
         }
     }
 
-    /** Mood suggestions: a pool of titles kept on the phone (instant, offline). */
-    val mood by lazy {
-        com.anymex.app.data.MoodPool(this, api, com.anymex.app.data.DiskCache(java.io.File(filesDir, "mood"), json), scope)
-    }
-
     /** Friends data: real MAL follows only, until the backend exists. */
     val social: com.anymex.app.data.social.SocialSource by lazy {
         com.anymex.app.data.social.MalSocialSource(getSharedPreferences("social", MODE_PRIVATE)) { library.userList(it) }

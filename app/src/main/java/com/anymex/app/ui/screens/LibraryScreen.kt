@@ -166,6 +166,11 @@ import com.anymex.app.ui.ScreenHeader
 import com.anymex.app.ui.SearchField
 import com.anymex.app.ui.SectionHeader
 import com.anymex.app.ui.card
+import com.anymex.app.ui.pill
+import com.anymex.app.ui.pillTrack
+import com.anymex.app.ui.holdAndSlide
+import com.anymex.app.ui.nearestIndex
+import androidx.compose.ui.geometry.Size
 
 private enum class SortBy(val label: String) { Updated("Last updated"), Title("Title"), Score("Your score"), Progress("Progress") }
 
@@ -199,7 +204,9 @@ fun LibraryScreen(
     LaunchedEffect(Unit) { if (app.currentType.value == null) app.currentType.value = app.settings.defaultTab.first() }
     val current = type ?: return
 
-    val pager = rememberPagerState { ListFilter.entries.size }
+    // Page 0 is All (every status); then one page per status.
+    val pages = remember { listOf<ListFilter?>(null) + ListFilter.entries }
+    val pager = rememberPagerState { pages.size }
     val scope = rememberCoroutineScope()
     val haptics = rememberHaptics()
     val guest by app.authStore.isGuest.collectAsStateWithLifecycle(false)
@@ -215,7 +222,7 @@ fun LibraryScreen(
     LaunchedEffect(Unit) {
         app.libraryFilter.collect { f ->
             if (f != null) {
-                pager.animateScrollToPage(f.ordinal, animationSpec = Motion.spec())
+                pager.animateScrollToPage(f.ordinal + 1, animationSpec = Motion.spec())
                 delay(400)
                 app.libraryFilter.value = null
             }
@@ -301,7 +308,7 @@ fun LibraryScreen(
                 SearchField(query, { query = it }, "Search your list")
             }
             StatusStrip(
-                ListFilter.entries.map { it.label(current) },
+                pages.map { it?.label(current) ?: "All" },
                 pager,
                 onSelect = { i -> scope.launch { pager.animateScrollToPage(i, animationSpec = Motion.spec()) } },
                 modifier = Modifier.padding(start = Dimens.screen, end = Dimens.screen, bottom = Dimens.gapM),
@@ -319,8 +326,10 @@ fun LibraryScreen(
             beyondViewportPageCount = 1,
             modifier = Modifier.fillMaxSize().nestedScroll(keepSwipe).dismissKeyboard(),
         ) { page ->
-            val filter = ListFilter.entries[page]
-            val entries by remember(shownType, filter) { library.entriesState(shownType, filter) }.collectAsStateWithLifecycle()
+            val filter = pages[page]
+            val entries by remember(shownType, filter) {
+                if (filter == null) library.allEntriesState(shownType) else library.entriesState(shownType, filter)
+            }.collectAsStateWithLifecycle()
             PullToRefreshBox(
                 isRefreshing = syncing,
                 onRefresh = {
@@ -346,7 +355,7 @@ fun LibraryScreen(
                 }
                 when {
                     raw == null || list == null || (raw.isEmpty() && !hasSynced) -> LazyColumn(Modifier.fillMaxSize()) { item { SkeletonRows() } }
-                    raw.isEmpty() -> EmptyState(filter.label(shownType), onSearch)
+                    raw.isEmpty() -> EmptyState(filter?.label(shownType) ?: "your list", shownType, onSearch)
                     // One column on a phone; two side by side when there's room (landscape, tablets).
                     else -> LazyVerticalGrid(
                         GridCells.Adaptive(400.dp),
@@ -397,6 +406,7 @@ fun LibraryScreen(
                                     }
                                 },
                                 unsynced = e.pendingSync && !guest,
+                                showStatus = filter == null,
                                 modifier = Modifier.animateItem().stagger(stg, i),
                             )
                         }
@@ -441,10 +451,27 @@ private fun StatusStrip(options: List<String>, pager: PagerState, onSelect: (Int
     }
 
     Box(
-        modifier.fillMaxWidth().height(40.dp).glass(RoundedCornerShape(50))
+        modifier.fillMaxWidth().height(40.dp).pillTrack()
             .onSizeChanged { viewport = it.width },
     ) {
-        Box(Modifier.fillMaxHeight().horizontalScroll(scroll, enabled = false).padding(4.dp)) {
+        // Soft fade at an edge while more statuses are hidden past it, so nothing looks sliced off.
+        Box(
+            Modifier.fillMaxHeight()
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    val f = 28.dp.toPx()
+                    if (scroll.value > 0) drawRect(
+                        Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), startX = 0f, endX = f),
+                        size = Size(f, size.height), blendMode = BlendMode.DstIn,
+                    )
+                    if (scroll.value < scroll.maxValue) drawRect(
+                        Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), startX = size.width - f, endX = size.width),
+                        topLeft = Offset(size.width - f, 0f), size = Size(f, size.height), blendMode = BlendMode.DstIn,
+                    )
+                }
+                .horizontalScroll(scroll, enabled = false).padding(4.dp),
+        ) {
             val (left, width) = at(position)
             val frac = position - kotlin.math.floor(position)
             val stretch = (if (frac < 0.5f) frac else 1f - frac) * 0.25f
@@ -452,12 +479,22 @@ private fun StatusStrip(options: List<String>, pager: PagerState, onSelect: (Int
                 Box(
                     Modifier.offset { IntOffset((left - width * stretch / 2).toInt(), 0) }
                         .width(with(density) { (width * (1f + stretch)).toDp() }).fillMaxHeight()
-                        .glass(RoundedCornerShape(50), selected = true),
+                        .pill(selected = true),
                 )
             }
             // Short lists spread across the whole bar; long ones scroll.
+            // Hold and slide along the bar to move between statuses.
+            var slid by remember { mutableIntStateOf(-1) }
             Row(
-                Modifier.fillMaxHeight().widthIn(min = with(density) { viewport.toDp() } - 8.dp),
+                Modifier.fillMaxHeight().widthIn(min = with(density) { viewport.toDp() } - 8.dp)
+                    .holdAndSlide(
+                        onSlide = { x ->
+                            val i = nearestIndex(bounds, x)
+                            if (i != slid) { slid = i; onSelect(i) }
+                        },
+                        onEnd = { slid = -1 },
+                        onCancel = { slid = -1 },
+                    ),
                 horizontalArrangement = Arrangement.SpaceEvenly,
             ) {
                 options.forEachIndexed { i, label ->
@@ -491,12 +528,12 @@ private fun Notice(text: String) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.screen, vertical = 4.dp)
-            .glass(RoundedCornerShape(50)).padding(horizontal = Dimens.gapL, vertical = 10.dp),
+            .pill().padding(horizontal = Dimens.gapL, vertical = 10.dp),
     )
 }
 
 @Composable
-private fun EmptyState(tab: String, onSearch: () -> Unit) {
+private fun EmptyState(tab: String, type: MediaType, onSearch: () -> Unit) {
     // Scrollable so pull-to-refresh still works.
     LazyColumn(Modifier.fillMaxSize()) {
         item {
@@ -505,7 +542,10 @@ private fun EmptyState(tab: String, onSearch: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(Icons.Rounded.VideoLibrary, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(48.dp))
+                Icon(
+                    if (type == MediaType.Anime) Icons.Rounded.VideoLibrary else Icons.AutoMirrored.Rounded.MenuBook, null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(48.dp),
+                )
                 Text("Nothing in $tab yet", style = MaterialTheme.typography.titleLarge)
                 Text(
                     "Find something to add in Discover.",
@@ -528,6 +568,7 @@ private fun EntryRow(
     onPlus: () -> Unit,
     modifier: Modifier = Modifier,
     unsynced: Boolean = false,
+    showStatus: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val done = e.total > 0 && e.progress >= e.total
@@ -565,6 +606,11 @@ private fun EntryRow(
                 RollingNumber(e.progress, label.copy(fontWeight = FontWeight.Bold))
                 Text(" / ${if (e.total > 0) e.total else "?"}", style = label, color = grey)
                 Spacer(Modifier.weight(1f))
+                if (showStatus) {
+                    val (statusLabel, statusColor) = com.anymex.app.ui.statusStyle(e.status)
+                    Text(statusLabel, style = MaterialTheme.typography.labelMedium, color = statusColor, maxLines = 1)
+                    Spacer(Modifier.width(8.dp))
+                }
                 if (unsynced) {
                     Icon(
                         Icons.Rounded.CloudOff, contentDescription = "Waiting to sync",

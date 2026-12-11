@@ -105,6 +105,14 @@ class LibraryRepository(
     fun entriesState(type: MediaType, filter: ListFilter): StateFlow<List<EntryEntity>?> =
         entryStates.getOrPut("${type.name}-${filter.name}") { entries(type, filter).stateIn(scope, SharingStarted.Eagerly, null) }
 
+    /** Every status at once (the All page), most recently updated first; kept warm like [entriesState]. */
+    fun allEntriesState(type: MediaType): StateFlow<List<EntryEntity>?> =
+        entryStates.getOrPut("${type.name}-All") {
+            dao.observe(type.name, ListFilter.entries.map { it.malStatus(type) })
+                .map { list -> list.sortedByDescending { it.updatedAt.orEmpty() } }
+                .stateIn(scope, SharingStarted.Eagerly, null)
+        }
+
     fun entry(type: MediaType, id: Long): Flow<EntryEntity?> = dao.observeOne(type.name, id)
 
     fun idsInList(type: MediaType): Flow<Set<Long>> = dao.observeIds(type.name).map { it.toSet() }
@@ -176,20 +184,20 @@ class LibraryRepository(
             val now = LocalDate.now()
             val season = when (now.monthValue) { in 1..3 -> "winter"; in 4..6 -> "spring"; in 7..9 -> "summer"; else -> "fall" }
             listOf(
-                spec("Trending now") { api.ranking(type, "airing", 10) },
-                spec("This season") { api.seasonal(now.year, season) },
-                spec("Top airing") { api.ranking(type, "airing") },
-                spec("Upcoming") { api.ranking(type, "upcoming") },
-                spec("Most popular") { api.ranking(type, "bypopularity") },
-                spec("All-time top") { api.ranking(type, "all") },
+                spec("Trending now") { api.ranking(type, "airing", 15) },
+                spec("This season") { api.seasonal(now.year, season, 30) },
+                spec("Top airing") { api.ranking(type, "airing", 30) },
+                spec("Upcoming") { api.ranking(type, "upcoming", 30) },
+                spec("Most popular") { api.ranking(type, "bypopularity", 30) },
+                spec("All-time top") { api.ranking(type, "all", 30) },
             )
         } else {
             listOf(
-                spec("Trending now") { api.ranking(type, "bypopularity", 10) },
-                spec("Top manga") { api.ranking(type, "manga") },
-                spec("Top manhwa") { api.ranking(type, "manhwa") },
-                spec("Most popular") { api.ranking(type, "bypopularity") },
-                spec("Fan favourites") { api.ranking(type, "favorite") },
+                spec("Trending now") { api.ranking(type, "bypopularity", 15) },
+                spec("Top manga") { api.ranking(type, "manga", 30) },
+                spec("Top manhwa") { api.ranking(type, "manhwa", 30) },
+                spec("Most popular") { api.ranking(type, "bypopularity", 30) },
+                spec("Fan favourites") { api.ranking(type, "favorite", 30) },
             )
         }
         val shelves = specs.map { (title, load) -> async { runCatching { Shelf(title, load()) }.getOrNull() } }

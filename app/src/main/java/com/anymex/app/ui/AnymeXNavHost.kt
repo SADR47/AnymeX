@@ -1,11 +1,8 @@
 package com.anymex.app.ui
 
 import androidx.activity.compose.BackHandler
-import com.anymex.app.ui.screens.MoodScreen
 import androidx.compose.material.icons.outlined.CollectionsBookmark as CollectionsBookmarkOutlined
 import androidx.compose.material.icons.rounded.CollectionsBookmark
-import androidx.compose.material.icons.outlined.Mood as MoodOutlined
-import androidx.compose.material.icons.rounded.Mood
 
 import com.anymex.app.UndoEvent
 import com.anymex.app.ui.screens.ProfileScreen
@@ -126,7 +123,6 @@ private data class Tab(val label: String, val icon: ImageVector, val selectedIco
 private val tabs = listOf(
     Tab("My list", Icons.Outlined.CollectionsBookmarkOutlined, Icons.Rounded.CollectionsBookmark),
     Tab("Discover", Icons.Outlined.ExploreOutlined, Icons.Rounded.Explore),
-    Tab("Mood", Icons.Outlined.MoodOutlined, Icons.Rounded.Mood),
     Tab("You", Icons.Outlined.AccountCircleOutlined, Icons.Rounded.AccountCircle),
 )
 
@@ -145,7 +141,9 @@ fun AnymeXRoot(app: AnymeXApp) {
 private fun AnimatedVisibilityScope.Scoped(content: @Composable () -> Unit) {
     // Every page is opaque, so a page coming in fully covers the one under it.
     CompositionLocalProvider(LocalNavScope provides this) {
-        Box(Modifier.fillMaxSize().appBackground()) { content() }
+        Box(Modifier.fillMaxSize().appBackground()) { content()
+            TopFade()
+        }
     }
 }
 
@@ -204,7 +202,12 @@ fun AnymeXNavHost(app: AnymeXApp, nav: NavHostController = rememberNavController
                     enterTransition = { fadeIn(tween(220)) + scaleIn(tween(320, easing = Motion.easing), initialScale = 0.92f) },
                     popExitTransition = { fadeOut(tween(200)) + scaleOut(tween(300, easing = Motion.easing), targetScale = 0.92f) },
                 ) {
-                    Scoped { ProfileScreen(app, onBack = { nav.popBackStack() }, onOpen = open) }
+                    Scoped {
+                        ProfileScreen(
+                            app, onBack = { nav.popBackStack() }, onOpen = open,
+                            onFriends = { nav.navigate(Routes.FRIENDS) }, onFriend = { nav.navigate(Routes.friend(it)) },
+                        )
+                    }
                 }
                 composable(Routes.FRIENDS) {
                     Scoped {
@@ -243,6 +246,7 @@ fun AnymeXNavHost(app: AnymeXApp, nav: NavHostController = rememberNavController
                             app, type, id,
                             onBack = { nav.popBackStack() },
                             onEdit = { nav.navigate(Routes.edit(type, id)) },
+                            onOpen = open,
                         )
                     }
                 }
@@ -349,11 +353,7 @@ private fun Home(
                     when (page) {
                         0 -> LibraryScreen(app, onOpen = onOpen, onEdit = onEdit, onSearch = { go(1) })
                         1 -> SearchScreen(app, onOpen = onOpen)
-                        2 -> MoodScreen(app, onOpen = onOpen)
-                        else -> YouScreen(
-                            app, onOpen = onOpen, onSettings = onSettings, onFriends = onFriends,
-                            onFriend = onFriend, onProfile = onProfile,
-                        )
+                        else -> YouScreen(app, onOpen = onOpen, onSettings = onSettings, onProfile = onProfile)
                     }
                 }
             }
@@ -379,37 +379,47 @@ private fun GlassTabBar(
     position: Float,
     selected: Int,
     onOpen: (Int) -> Unit,
-    onSwipe: (Int) -> Unit,
+    @Suppress("UNUSED_PARAMETER") onSwipe: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val c = MaterialTheme.colorScheme
-    var drag by remember { mutableFloatStateOf(0f) }
+    // Hold and slide: while a finger drags along the bar, the pill follows it (in tab units); letting go opens that tab.
+    var dragPos by remember { mutableStateOf<Float?>(null) }
+    val open by androidx.compose.runtime.rememberUpdatedState(onOpen)
     BoxWithConstraints(
         modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp).contentWidth(440.dp)
             .height(68.dp).glass(RoundedCornerShape(34.dp), blur = true)
-            // Swipe along the bar to change tab (Library's own swipes only change status).
             .pointerInput(Unit) {
+                val inset = 6.dp.toPx()
+                fun at(x: Float): Float {
+                    val unit = (size.width - inset * 2) / tabs.size
+                    return ((x - inset) / unit - 0.5f).coerceIn(0f, (tabs.size - 1).toFloat())
+                }
                 detectHorizontalDragGestures(
-                    onDragStart = { drag = 0f },
+                    onDragStart = { dragPos = at(it.x) },
                     onDragEnd = {
-                        if (abs(drag) > 48.dp.toPx()) onSwipe(if (drag < 0) 1 else -1)
-                        drag = 0f
+                        dragPos?.let { open(kotlin.math.round(it).toInt()) }
+                        dragPos = null
                     },
-                ) { _, amount -> drag += amount }
+                    onDragCancel = { dragPos = null },
+                ) { change, _ -> dragPos = at(change.position.x) }
             }
             .padding(6.dp),
     ) {
         val w = maxWidth / tabs.size
-        val frac = position - floor(position)
+        val dragging = dragPos
+        val shown = dragging ?: position
+        val pick = dragging?.let { kotlin.math.round(it).toInt() } ?: selected
+        val frac = shown - floor(shown)
         val stretch = 1f + (if (frac < 0.5f) frac else 1f - frac) * 0.5f
         Box(
-            Modifier.offset(x = w * position).width(w).fillMaxHeight()
+            Modifier.offset(x = w * shown).width(w).fillMaxHeight()
                 .graphicsLayer { scaleX = stretch; scaleY = 1f / (1f + (stretch - 1f) * 0.6f) }
-                .glass(RoundedCornerShape(28.dp), selected = true),
+                .pill(selected = true, shape = RoundedCornerShape(28.dp)),
         )
         Row(Modifier.fillMaxSize()) {
             tabs.forEachIndexed { i, item ->
-                val on = i == selected
+                val on = i == pick
                 val bounce = remember { Animatable(1f) }
                 LaunchedEffect(on) {
                     if (on) {
@@ -417,7 +427,7 @@ private fun GlassTabBar(
                         bounce.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessMedium))
                     }
                 }
-                val near = 1f - abs(position - i).coerceAtMost(1f)
+                val near = 1f - abs(shown - i).coerceAtMost(1f)
                 val tint by animateColorAsState(if (on) c.onPrimaryContainer else c.onSurfaceVariant, Motion.spec(), label = "tint")
                 Column(
                     Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(28.dp))
