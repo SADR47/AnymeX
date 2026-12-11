@@ -232,11 +232,8 @@ fun AnymeXNavHost(app: AnymeXApp, nav: NavHostController = rememberNavController
                     Routes.DETAILS,
                     arguments = typeArgs,
                     // Like opening an app: the page grows out of the card you tapped, and shrinks back into it.
-                    enterTransition = {
-                        val a = targetState.arguments
-                        if (TapOrigin.grewFromCard(targetState.id, a?.getString("type"), a?.getLong("id"))) fadeIn(tween(240))
-                        else fadeIn(tween(180)) + scaleIn(tween(380, easing = Motion.easing), initialScale = 0.35f, transformOrigin = TapOrigin.open(targetState.id))
-                    },
+                    // The page animates itself (grows out of the tapped card, see growIntoPage).
+                    enterTransition = { EnterTransition.None },
                     exitTransition = {
                         if (targetState.destination.route == Routes.EDIT) ExitTransition.KeepUntilTransitionsFinished
                         else slideOutHorizontally(slide) { -it / 4 }
@@ -245,11 +242,7 @@ fun AnymeXNavHost(app: AnymeXApp, nav: NavHostController = rememberNavController
                         if (initialState.destination.route == Routes.EDIT) EnterTransition.None
                         else slideInHorizontally(slide) { -it / 4 }
                     },
-                    popExitTransition = {
-                        val a = initialState.arguments
-                        if (TapOrigin.grewFromCard(initialState.id, a?.getString("type"), a?.getLong("id"))) fadeOut(tween(300))
-                        else fadeOut(tween(260, delayMillis = 60)) + scaleOut(tween(340, easing = Motion.easing), targetScale = 0.35f, transformOrigin = TapOrigin.close(initialState.id))
-                    },
+                    popExitTransition = { ExitTransition.None },
                 ) { e ->
                     val type = MediaType.valueOf(e.arguments?.getString("type") ?: MediaType.Anime.name)
                     val id = e.arguments?.getLong("id") ?: 0L

@@ -13,6 +13,10 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -237,38 +241,71 @@ fun Modifier.dismissKeyboard(): Modifier {
 fun Modifier.sharedCover(@Suppress("UNUSED_PARAMETER") type: MediaType, @Suppress("UNUSED_PARAMETER") id: Long): Modifier = this
 
 /**
- * Container transform: the tapped card grows into the title page, and the page shrinks back into it
- * (also while dragging the back gesture). Use the same key on the card and on the page.
+ * Marks a card or poster as something a title page can grow out of: when a finger lands on it, its place on
+ * screen is remembered, and the page that opens starts at exactly that spot and size.
  */
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-fun Modifier.sharedCard(type: MediaType, id: Long, corner: Dp = Dimens.cardRadius): Modifier {
-    val key = "card-${type.name}-$id"
-    // Let the page know a card for this title is on screen, so it grows out of the card (else out of the tap).
-    DisposableEffect(key) {
-        TapOrigin.cards[key] = (TapOrigin.cards[key] ?: 0) + 1
-        onDispose { TapOrigin.cards[key] = (TapOrigin.cards[key] ?: 1) - 1 }
-    }
-    return sharedContainer(key, corner)
+fun Modifier.growSource(corner: Dp = Dimens.cardRadius): Modifier {
+    val box = remember { arrayOf<androidx.compose.ui.geometry.Rect?>(null) }
+    val density = LocalDensity.current
+    return onGloballyPositioned { box[0] = it.boundsInRoot() }
+        .pointerInput(Unit) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                box[0]?.let { TapOrigin.rect = it; TapOrigin.corner = with(density) { corner.toPx() } }
+            }
+        }
 }
 
-/** Container transform between any two things that share [key] (e.g. the You card and the Profile page). */
-@OptIn(ExperimentalSharedTransitionApi::class)
+/** Kept for call sites (the card grows as a whole, see [growSource]). */
 @Composable
-fun Modifier.sharedContainer(key: String, corner: Dp = Dimens.cardRadius): Modifier {
-    // Scaled (not re-laid out) while it moves, so the page is cheap to animate: it opens without lag.
-    val shared = LocalSharedScope.current ?: return this
-    val anim = LocalNavScope.current ?: return this
-    return with(shared) {
-        this@sharedContainer.sharedBounds(
-            rememberSharedContentState(key),
-            animatedVisibilityScope = anim,
-            enter = fadeIn(tween(Motion.MS)),
-            exit = fadeOut(tween(Motion.EXIT)),
-            boundsTransform = BoundsTransform { _: Rect, _: Rect -> spring(dampingRatio = 0.86f, stiffness = 380f) },
-            resizeMode = SharedTransitionScope.ResizeMode.ScaleToBounds(ContentScale.FillWidth, Alignment.TopCenter),
-            clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(corner)),
-        )
+fun Modifier.sharedCard(@Suppress("UNUSED_PARAMETER") type: MediaType, @Suppress("UNUSED_PARAMETER") id: Long, corner: Dp = Dimens.cardRadius): Modifier =
+    growSource(corner)
+
+/**
+ * The title page grows out of the card or poster that was tapped and shrinks back into it when closed; the back
+ * swipe drags the shrink. Drawn as a moving, scaling picture of the page (no re-layout), so it stays smooth.
+ * Without a card (opened from somewhere else) it grows gently from the middle.
+ */
+@OptIn(androidx.compose.animation.ExperimentalAnimationApi::class)
+@Composable
+fun Modifier.growIntoPage(): Modifier {
+    val start = remember { TapOrigin.rect.also { TapOrigin.rect = null } }
+    val corner = remember { TapOrigin.corner }
+    val scope = LocalNavScope.current ?: return this
+    val p by scope.transition.animateFloat(
+        transitionSpec = { tween(420, easing = Motion.easing) },
+        label = "grow",
+    ) { if (it == androidx.compose.animation.EnterExitState.Visible) 1f else 0f }
+    return graphicsLayer {
+        val t = p
+        val w = size.width
+        val h = size.height
+        if (w <= 0f || h <= 0f) return@graphicsLayer
+        if (start == null || start.width <= 0f) {
+            val s = 0.9f + 0.1f * t
+            scaleX = s; scaleY = s
+            alpha = t
+            return@graphicsLayer
+        }
+        // Same scale both ways (nothing gets squashed); the clip shows only the card-sized part at first.
+        val s0 = start.width / w
+        val s = s0 + (1f - s0) * t
+        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
+        scaleX = s; scaleY = s
+        translationX = start.left * (1f - t)
+        translationY = start.top * (1f - t)
+        val visibleH = (start.height / s0) + (h - start.height / s0) * t
+        val radius = (corner / s0) * (1f - t)
+        shape = object : Shape {
+            override fun createOutline(size: Size, layoutDirection: androidx.compose.ui.unit.LayoutDirection, density: androidx.compose.ui.unit.Density) =
+                androidx.compose.ui.graphics.Outline.Rounded(
+                    androidx.compose.ui.geometry.RoundRect(0f, 0f, size.width, visibleH.coerceAtMost(size.height), androidx.compose.ui.geometry.CornerRadius(radius)),
+                )
+        }
+        clip = true
+        // The page fades in over the card during the first part, so the card seems to open up.
+        alpha = (t * 2.5f).coerceAtMost(1f)
     }
 }
 
@@ -951,7 +988,7 @@ fun Poster(
 ) {
     val interaction = remember { MutableInteractionSource() }
     Column(
-        modifier.width(width).squish(interaction, 0.95f)
+        modifier.width(width).growSource(Dimens.coverRadius).squish(interaction, 0.95f)
             .clickable(interaction, indication = null, onClick = onClick),
     ) {
         Box {
@@ -1163,6 +1200,10 @@ fun TopFade(modifier: Modifier = Modifier) {
 
 /** Where the last touch landed (0..1 of the screen); title pages grow out of it and shrink back into it. */
 object TapOrigin {
+    /** Where the tapped card or poster is on screen (set on touch by [growSource], taken by [growIntoPage]). */
+    @Volatile var rect: androidx.compose.ui.geometry.Rect? = null
+    @Volatile var corner = 0f
+
     @Volatile private var x = 0.5f
     @Volatile private var y = 0.5f
     private val byEntry = HashMap<String, androidx.compose.ui.graphics.TransformOrigin>()
